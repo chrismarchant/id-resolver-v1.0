@@ -265,6 +265,42 @@ describe("resolver API: POST /v1/entrances", () => {
     outcomeFor = async () => QUALIFIED_RECORDED;
   });
 
+  it("strict acknowledgement returns retryable failure without exposing identity; legacy still logs it", async () => {
+    const failures: ResolutionOutcome[] = [
+      { status: "unavailable", source: "none", reason: "database_error" },
+      { status: "unavailable", source: "none", reason: "deadline_exceeded" },
+      { status: "unavailable", source: "none", reason: "internal_error" },
+      { status: "pending", source: "none", reason: "pending_other_worker" },
+      { ...QUALIFIED_RECORDED, activity: { company_id: 42, previously_seen: null, recorded: false, observation_ref: ENTRANCE_ID } },
+    ];
+    for (const mode of ["legacy", "retryable"]) {
+      let current = failures[0]!;
+      const localLogger = createMemoryLogger();
+      const strict = await buildServer({ config: testConfig({ PERSIST_FAILURE_MODE: mode }), logger: localLogger, runner: fakeRunner({ outcome: async () => current }), ping: async () => true, now });
+      try {
+        for (const failure of failures) {
+          current = failure;
+          const r = await post(entrance(), auth, strict);
+          expect(r.statusCode).toBe(mode === "retryable" ? 503 : 200);
+          if (mode === "retryable") {
+            expect(r.headers["retry-after"]).toBe("1");
+            expect(r.json()).toEqual({ version: "1", error: "not_ready" });
+          }
+        }
+        const logged = localLogger.entries.filter((e) => e["event"] === "persist_failed");
+        expect(logged.map((e) => e["category"])).toEqual(["database", "deadline", "internal", "pending", "observation_unconfirmed"]);
+        expect(logged.every((e) => e["route"] === ROUTE && e["count"] === 1)).toBe(true);
+        expect(JSON.stringify(logged)).not.toContain(ENTRANCE_ID);
+        expect(JSON.stringify(logged)).not.toContain(TEST_IP);
+        for (const success of [QUALIFIED_RECORDED, { status: "no_match", source: "cache" }, { status: "excluded", source: "provider" }, { status: "disabled", source: "none", reason: "kill_switch" }] as ResolutionOutcome[]) {
+          current = success;
+          expect((await post(entrance(), auth, strict)).statusCode).toBe(200);
+        }
+        expect(localLogger.entries.filter((e) => e["event"] === "persist_failed")).toHaveLength(failures.length);
+      } finally { await strict.close(); }
+    }
+  });
+
   it("never returns company data, even if a runner outcome carried some", async () => {
     outcomeFor = async () =>
       ({
