@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 import { ACTIVITY_SCHEMA, readActivity, toActivityRows } from "./activity.mjs";
-import { metadataAccessToken, replacePartition, replaceTable, tableLastModified } from "./bigquery.mjs";
+import { metadataAccessToken, replacePartition, replaceTable, tableLastModified, trackedJobFetch } from "./bigquery.mjs";
 import { BOT_VISITS_SCHEMA, readBotVisits, toBotVisitRowsByDay } from "./bot-visits.mjs";
 import { completeDays, dailyDue } from "./daily.mjs";
 import { EVENTS_SCHEMA, readEvents, toEventRowsByDay } from "./events.mjs";
@@ -39,6 +39,7 @@ export async function run({
     return { ok: false };
   }
   let release;
+  const pendingJobs = new Set();
   if (cfg.recoveryMode === "checkpoint") {
     try {
       release = await acquireRunLock(cfg, accessToken, { fetch });
@@ -51,6 +52,7 @@ export async function run({
       return {ok:false};
     }
   }
+  if (release) fetch = trackedJobFetch(fetch, pendingJobs);
   const companyStep = async () => {
     try {
     const items = await readFeed(cfg, { fetch });
@@ -109,12 +111,12 @@ export async function run({
     events = await eventStep();
   }
   let ok = rows !== null && activity.ok && bots.ok && events.ok;
-  // A failed step may have an ambiguous in-flight BigQuery job. Keep the lock
-  // until operator reconciliation rather than allow another writer.
-  if (release && ok) {
+  // Ordinary source failures are retryable; retain the lock only when a
+  // submitted BigQuery job has no definitive terminal outcome.
+  if (release && pendingJobs.size === 0) {
     try { await release(); } catch(e) { log(failure("idr_bigquery_run_lock",e,cfg.token,started)); ok=false; }
   } else if (release) {
-    log({severity:"ERROR",event:"idr_bigquery_run_lock",outcome:"retained_after_failure"});
+    log({severity:"ERROR",event:"idr_bigquery_run_lock",outcome:"retained_ambiguous_jobs",job_ids:[...pendingJobs]});
   }
   if (cfg.recoveryMode === "checkpoint") log({ severity: ok ? "INFO" : "ERROR", event: "idr_bigquery_run_summary", outcome: ok ? "ok" : "failed", company_rows: rows?.length ?? null, activity_rows: activity.rows, bot_days: bots.results ?? [], event_days: events.results ?? [], bot_remaining: bots.remaining ?? null, event_remaining: events.remaining ?? null });
   return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
