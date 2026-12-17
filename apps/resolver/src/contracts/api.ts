@@ -28,7 +28,7 @@ export const RESOLUTION_STATUSES = [
 
 export type ResolutionStatus = (typeof RESOLUTION_STATUSES)[number];
 
-export type ResolutionSource = "cache" | "provider" | "none";
+export type ResolutionSource = "cache" | "provider" | "none" | "prefilter";
 
 /** The only contract version this resolver accepts on POST /v1/entrances. */
 export const ENTRANCE_CONTRACT = "entrance.v1" as const;

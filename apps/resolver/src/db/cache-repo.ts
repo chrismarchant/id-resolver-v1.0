@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type {
   CacheKey,
+  PrefilterCacheRule,
   CacheRepository,
   CacheRow,
   CacheStatus,
@@ -32,21 +33,23 @@ ON CONFLICT (installation_id, website_id, key_version, ip_fingerprint) DO UPDATE
   status = 'pending',
   company_id = NULL,
   qualification_category = NULL,
+  exclusion_reason = NULL,
+  prefilter_veto_rule = NULL,
   checked_at = EXCLUDED.checked_at,
   expires_at = EXCLUDED.expires_at,
   lease_expires_at = EXCLUDED.lease_expires_at,
   reservation_token = EXCLUDED.reservation_token,
   attempts = ip_resolution_cache.attempts + 1
-WHERE (ip_resolution_cache.status <> 'pending' AND ip_resolution_cache.expires_at <= clock_timestamp())
+WHERE (ip_resolution_cache.status <> 'pending' AND (ip_resolution_cache.expires_at <= clock_timestamp() OR (ip_resolution_cache.prefilter_veto_rule IS NOT NULL AND ip_resolution_cache.prefilter_veto_rule IS DISTINCT FROM $7::text)))
    OR (ip_resolution_cache.status = 'pending' AND ip_resolution_cache.lease_expires_at <= clock_timestamp())
 RETURNING reservation_token, lease_expires_at,
           (EXTRACT(EPOCH FROM (lease_expires_at - clock_timestamp())) * 1000)::double precision AS lease_remaining_ms`;
 
 /** Row inspection with the liveness decisions made by the database clock in the same statement. */
 const INSPECT_SQL = `
-SELECT c.status, c.expires_at, c.checked_at, c.lease_expires_at, c.qualification_category,
+SELECT c.status, c.expires_at, c.checked_at, c.lease_expires_at, c.qualification_category, c.exclusion_reason, c.prefilter_veto_rule,
        co.id AS company_id, co.domain, co.organisation_name,
-       (c.status <> 'pending' AND c.expires_at > clock_timestamp()) AS fresh,
+       (c.status <> 'pending' AND c.expires_at > clock_timestamp() AND (c.prefilter_veto_rule IS NULL OR c.prefilter_veto_rule = $5::text)) AS fresh,
        (c.status = 'pending' AND c.lease_expires_at > clock_timestamp()) AS lease_live,
        (EXTRACT(EPOCH FROM (c.lease_expires_at - clock_timestamp())) * 1000)::double precision AS lease_remaining_ms
 FROM ip_resolution_cache c
@@ -54,7 +57,7 @@ LEFT JOIN companies co ON co.id = c.company_id
 WHERE c.installation_id = $1 AND c.website_id = $2 AND c.key_version = $3 AND c.ip_fingerprint = $4`;
 
 const READ_FRESH_SQL = `${INSPECT_SQL}
-  AND c.status <> 'pending' AND c.expires_at > clock_timestamp()`;
+  AND c.status <> 'pending' AND c.expires_at > clock_timestamp() AND (c.prefilter_veto_rule IS NULL OR c.prefilter_veto_rule = $5::text)`;
 
 /**
  * Fenced commit, one short transaction (src/db/cache-repo.ts commitResolved):
@@ -107,6 +110,8 @@ UPDATE ip_resolution_cache SET
   status = $6::text,
   company_id = $7::bigint,
   qualification_category = $8::text,
+  exclusion_reason = $11::text,
+  prefilter_veto_rule = $12::text,
   checked_at = $9::timestamptz,
   expires_at = clock_timestamp() + make_interval(secs => $10::integer / 1000.0),
   lease_expires_at = NULL,
@@ -125,6 +130,8 @@ UPDATE ip_resolution_cache SET
   status = 'unknown',
   company_id = NULL,
   qualification_category = NULL,
+  exclusion_reason = NULL,
+  prefilter_veto_rule = NULL,
   expires_at = 'epoch'::timestamptz,
   lease_expires_at = NULL,
   reservation_token = NULL
@@ -143,6 +150,8 @@ WHERE ctid IN (
 RETURNING 1`;
 
 interface InspectRow {
+  exclusion_reason: "prefilter_vetoed" | null;
+  prefilter_veto_rule: PrefilterCacheRule | null;
   status: CacheStatus;
   expires_at: Date;
   checked_at: Date;
@@ -163,6 +172,8 @@ function keyParams(key: CacheKey): [string, string, number, Buffer] {
 function toCacheRow(r: InspectRow): CacheRow {
   return {
     status: r.status as CacheRow["status"],
+    ...(r.exclusion_reason ? { exclusionReason: r.exclusion_reason } : {}),
+    ...(r.prefilter_veto_rule ? { prefilterVetoRule: r.prefilter_veto_rule } : {}),
     company:
       r.domain === null
         ? null
@@ -174,18 +185,19 @@ function toCacheRow(r: InspectRow): CacheRow {
 }
 
 export function createCacheRepository(pool: Pool, logger?: Logger): CacheRepository {
-  async function reserveOnce(key: CacheKey, leaseMs: number): Promise<ReservationResult | null> {
+  async function reserveOnce(key: CacheKey, leaseMs: number, rule?: PrefilterCacheRule): Promise<ReservationResult | null> {
     const token = randomBytes(32).toString("hex");
     const won = await pool.query<{ reservation_token: string; lease_expires_at: Date; lease_remaining_ms: number }>(RESERVE_SQL, [
       ...keyParams(key),
       leaseMs,
       token,
+      rule ?? null,
     ]);
     const first = won.rows[0];
     if (first && first.reservation_token === token) {
       return { kind: "acquired", token, leaseExpiresAt: first.lease_expires_at, leaseRemainingMs: Math.max(0, Math.floor(first.lease_remaining_ms)) };
     }
-    const cur = await pool.query<InspectRow>(INSPECT_SQL, keyParams(key));
+    const cur = await pool.query<InspectRow>(INSPECT_SQL, [...keyParams(key), rule ?? null]);
     const row = cur.rows[0];
     if (!row) return null; // pruned between statements
     if (row.status === "pending") {
@@ -199,9 +211,9 @@ export function createCacheRepository(pool: Pool, logger?: Logger): CacheReposit
   }
 
   return {
-    async readFresh(key) {
+    async readFresh(key, rule) {
       return guarded(logger, async () => {
-        const res = await pool.query<InspectRow>(READ_FRESH_SQL, keyParams(key));
+        const res = await pool.query<InspectRow>(READ_FRESH_SQL, [...keyParams(key), rule ?? null]);
         const row = res.rows[0];
         return row ? toCacheRow(row) : null;
       });
@@ -211,7 +223,7 @@ export function createCacheRepository(pool: Pool, logger?: Logger): CacheReposit
       if (!Number.isSafeInteger(opts.leaseMs) || opts.leaseMs < 1) throw new DbError("INVALID_LEASE");
       return guarded(logger, async () => {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const r = await reserveOnce(key, opts.leaseMs);
+          const r = await reserveOnce(key, opts.leaseMs, opts.prefilterVetoRule);
           if (r) return r;
         }
         // Row kept changing under us; let the caller treat it as busy for one lease length.
@@ -260,6 +272,8 @@ export function createCacheRepository(pool: Pool, logger?: Logger): CacheReposit
               outcome.company?.qualificationCategory ?? null,
               outcome.checkedAt,
               outcome.ttlMs,
+              outcome.exclusionReason ?? null,
+              outcome.prefilterVetoRule ?? null,
             ]);
             if (res.rowCount !== 1) {
               await client.query("ROLLBACK");

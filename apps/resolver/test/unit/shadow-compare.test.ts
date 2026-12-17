@@ -208,6 +208,12 @@ describe("metric allowlist", () => {
       "enrich_call_needed",
       "enrich_agrees",
       "enrich_disagrees",
+      "prefilter_eligible",
+      "prefilter_skipped",
+      "prefilter_audit_selected",
+      "prefilter_audit_called",
+      "prefilter_audit_business",
+      "veto_enrich_business",
       "dropped_overload",
       "dropped_duplicate",
     ];

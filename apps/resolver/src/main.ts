@@ -72,7 +72,7 @@ async function main(): Promise<void> {
   for (const o of configOverrides(config)) logger.warn("config_override", { variable: o.variable, outcome: o.state });
   // Watch-only source comparison: which sources are in use (states only, never a key or a URL).
   const shadowState = shadowSourcesState(config);
-  logger.info("shadow_sources", { mode: shadowState.mode, ipapi: shadowState.ipapi, iplocate: shadowState.iplocate, ipnetdb: shadowState.ipnetdb });
+  logger.info("shadow_sources", { mode: shadowState.mode, veto_rule: config.PREFILTER_VETO_RULE, ipapi: shadowState.ipapi, iplocate: shadowState.iplocate, ipnetdb: shadowState.ipnetdb });
 
   // Browser-event writes (event.v1) and bot-visit writes (bot-visit.v1) get their own connections when
   // enabled, so they never compete with resolution jobs.
@@ -80,7 +80,7 @@ async function main(): Promise<void> {
   const eventWriteSlots =
     (config.EVENTS_ENABLED ? EVENT_WRITES_MAX_IN_FLIGHT : 0) +
     (config.BOT_VISITS_ENABLED ? BOT_VISIT_WRITES_MAX_IN_FLIGHT : 0) +
-    (shadowState.mode === "on" ? SHADOW_DB_MAX_IN_FLIGHT : 0);
+    (shadowState.mode !== "off" ? SHADOW_DB_MAX_IN_FLIGHT : 0);
   // Role separation: with DATABASE_RUNTIME_PASSWORD the service logs in as the
   // least-privilege runtime role (same host and database as DATABASE_URL);
   // DATABASE_URL's own user (the owner) is used only by migrate and ops.
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   // Watch-only source comparison (SHADOW_SOURCES_MODE=on): off by default, and then nothing is built or loaded.
   let shadow: ShadowRunner | undefined;
   let ipnetdb: IpnetdbLoader | undefined;
-  if (shadowState.mode === "on") {
+  if (shadowState.mode !== "off") {
     const ipapi = shadowState.ipapi === "active" ? createIpapiAdapter({ apiKey: config.IPAPI_IS_API_KEY }) : undefined;
     const iplocate = shadowState.iplocate === "active" ? createIplocateAdapter({ apiKey: config.IPLOCATE_API_KEY }) : undefined;
     ipnetdb = config.IPNETDB_ENABLED ? createIpnetdbLoader({ manifestUrl: config.IPNETDB_MANIFEST_URL, dir: config.IPNETDB_DIR, logger }) : undefined;
@@ -124,6 +124,8 @@ async function main(): Promise<void> {
       ...(ipnetdb ? { ipnetdb } : {}),
       limits: { ipapi: config.SHADOW_IPAPI_DAILY_LIMIT, iplocate: config.SHADOW_IPLOCATE_DAILY_LIMIT },
       timeoutMs: config.SHADOW_TIMEOUT_MS,
+      vetoRule: config.PREFILTER_VETO_RULE,
+      mode: config.SHADOW_SOURCES_MODE === "enforce" ? "enforce" : "on",
       concurrency: config.SHADOW_CONCURRENCY,
       queueMax: config.SHADOW_QUEUE_MAX,
     });

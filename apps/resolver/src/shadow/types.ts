@@ -85,7 +85,7 @@ export type IpnetdbResult =
   | { verdict: "not_found" | "bogon" | "unavailable" | "disabled" };
 
 /** Why the pipeline did not call Enrich for an observed address (`unknown`: no answer from the pipeline within 30 s). */
-export const ENRICH_NOT_CALLED_REASONS = ["provider_disabled", "kill_switch", "cap_exhausted", "deadline_exceeded", "database_error", "internal_error", "unknown"] as const;
+export const ENRICH_NOT_CALLED_REASONS = ["provider_disabled", "kill_switch", "cap_exhausted", "deadline_exceeded", "database_error", "internal_error", "unknown", "prefilter_vetoed"] as const;
 export type EnrichNotCalledReason = (typeof ENRICH_NOT_CALLED_REASONS)[number];
 
 /** What the existing Enrich lookup did for the observed address, handed over by the pipeline. In memory only. */
@@ -172,6 +172,12 @@ export const SHADOW_METRICS = [
   "enrich_agrees",
   "enrich_disagrees",
   // Counted by the runner (src/shadow/runner.ts), not by compare.
+  "prefilter_eligible",
+  "prefilter_skipped",
+  "prefilter_audit_selected",
+  "prefilter_audit_called",
+  "prefilter_audit_business",
+  "veto_enrich_business",
   "dropped_overload",
   "dropped_duplicate",
 ] as const;
@@ -188,9 +194,17 @@ export interface ShadowScope {
 }
 
 /** Handed back by observe(); the pipeline reports Enrich's result through it exactly once. */
+export interface PrefilterAudit {
+  selected: boolean;
+  called: boolean;
+  skipped: boolean;
+}
+
 export interface ShadowHandle {
+  /** Resolves when both API verdicts are available; caller bounds the wait. */
+  eligibility?: Promise<boolean>;
   /** Idempotent and synchronous; never throws. */
-  complete(summary: EnrichSummary): void;
+  complete(summary: EnrichSummary, audit?: PrefilterAudit): void;
 }
 
 export interface ShadowObserveContext {

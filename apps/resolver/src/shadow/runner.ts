@@ -38,6 +38,7 @@
 import type { ShadowRepository } from "../contracts/db.js";
 import type { Logger } from "../log/index.js";
 import { compare } from "./compare.js";
+import { prefilterEligible, type PrefilterVetoRule } from "./prefilter.js";
 import { apiVerdict } from "./verdict.js";
 import type {
   ApiSource,
@@ -47,6 +48,7 @@ import type {
   EnrichSummary,
   IpnetdbResult,
   ShadowHandle,
+  PrefilterAudit,
   ShadowMetric,
   ShadowObserveContext,
   ShadowObserver,
@@ -72,6 +74,8 @@ export interface ShadowRunnerOptions {
   ipnetdb?: { lookup(canonicalIp: string): Promise<IpnetdbResult> };
   limits: Record<ApiSource, number>;
   timeoutMs: number;
+  vetoRule?: PrefilterVetoRule;
+  mode?: "on" | "enforce";
   concurrency: number;
   /** Addresses being measured at once (queued, looked up, waiting for Enrich or for the write); more are dropped. */
   queueMax: number;
@@ -101,6 +105,8 @@ interface Task {
   enrich: Promise<EnrichSummary>;
   settle: (s: EnrichSummary) => void;
   settled: boolean;
+  audit?: PrefilterAudit;
+  decide: (eligible: boolean) => void;
   timer: NodeJS.Timeout | null;
 }
 
@@ -222,7 +228,10 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
     const scope = scopeFor(task.day);
     const ip = task.ip;
     task.ip = "";
-    const [ipnetdb, ipapi, iplocate] = await Promise.all([lookIpnetdb(ip), ask(opts.ipapi, "ipapi", scope, ip), ask(opts.iplocate, "iplocate", scope, ip)]);
+    const local = lookIpnetdb(ip);
+    const [ipapi, iplocate] = await Promise.all([ask(opts.ipapi, "ipapi", scope, ip), ask(opts.iplocate, "iplocate", scope, ip)]);
+    task.decide(prefilterEligible(ipapi, iplocate, task.hostingRangeMatched, opts.vetoRule ?? "any"));
+    const ipnetdb = await local;
     return { ipapi, iplocate, ipnetdb };
   };
 
@@ -232,6 +241,13 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
     try {
       const c = compare({ ...sources, hostingRangeMatched: task.hostingRangeMatched, enrich });
       metrics = c.metrics;
+      const eligible = prefilterEligible(sources.ipapi, sources.iplocate, task.hostingRangeMatched, opts.vetoRule ?? "any");
+      if (eligible) metrics.push("prefilter_eligible");
+      if (task.audit?.skipped) metrics.push("prefilter_skipped");
+      if (task.audit?.selected) metrics.push("prefilter_audit_selected");
+      if (task.audit?.selected && task.audit.called) metrics.push("prefilter_audit_called");
+      if (task.audit?.selected && task.audit.called && c.enrich === "resolved_business") metrics.push("prefilter_audit_business");
+      if (eligible && c.enrich === "resolved_business" && (opts.mode !== "enforce" || (task.audit?.selected && task.audit.called))) metrics.push("veto_enrich_business");
       logger.debug("shadow_observed", {
         ipapi: sources.ipapi.verdict,
         iplocate: sources.iplocate.verdict,
@@ -314,7 +330,9 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
 
       let settle!: (s: EnrichSummary) => void;
       const enrich = new Promise<EnrichSummary>((r) => (settle = r));
-      const task: Task = { ip: canonicalIp, day, hostingRangeMatched: context?.hostingRangeMatched === true, enrich, settle, settled: false, timer: null };
+      let decide!: (eligible: boolean) => void;
+      const eligibility = new Promise<boolean>((r) => (decide = r));
+      const task: Task = { decide, ip: canonicalIp, day, hostingRangeMatched: context?.hostingRangeMatched === true, enrich, settle, settled: false, timer: null };
       const complete = (s: EnrichSummary): void => {
         if (task.settled) return;
         task.settled = true;
@@ -330,8 +348,10 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
       queue.push(task);
       schedulePump();
       return {
-        complete(summary: EnrichSummary): void {
+        eligibility,
+        complete(summary: EnrichSummary, audit?: PrefilterAudit): void {
           try {
+            if (!task.settled && audit) task.audit = audit;
             complete(summary);
           } catch {
             /* never throws into the pipeline */
