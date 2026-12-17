@@ -166,6 +166,8 @@ export const ConfigSchema = z.object({
   SHADOW_SOURCES_MODE: z.enum(SHADOW_SOURCES_MODES).default("off"),
   PREFILTER_VETO_RULE: z.enum(["any", "both"]).default("any"),
   PREFILTER_AUDIT_RATE: z.coerce.number().min(0).max(1).default(0),
+  WATERFALL_CANDIDATES_MODE: z.enum(["off", "record"]).default("off"),
+  WATERFALL_OWN_DOMAINS: csv([]),
   /** Secret. ipapi.is key; unset (empty) = the source is not used. At least 8 characters when set. */
   IPAPI_IS_API_KEY: z.string().max(512).default(""),
   /** Secret. IPLocate key; unset (empty) = the source is not used. At least 8 characters when set. */
