@@ -57,7 +57,7 @@ export function registerEventRoute(app: FastifyInstance, deps: EventRouteDeps): 
   let inFlight = 0;
 
   const reject = (reply: FastifyReply, error: ErrorCode, reason: RejectReason): FastifyReply => {
-    if (reason === "capacity" || reason === "database") logger.warn("persist_failed", { route: EVENTS_ROUTE, category: reason, count: 1 });
+    if (reason === "capacity" || reason === "database") logger.warn("persist_failed", { route: EVENTS_ROUTE, category: reason === "capacity" ? "overload" : reason, count: 1 });
     logger.warn("request_rejected", { route: EVENTS_ROUTE, error_code: error, http_status: statusOf(error), reason });
     return sendError(reply, error);
   };
