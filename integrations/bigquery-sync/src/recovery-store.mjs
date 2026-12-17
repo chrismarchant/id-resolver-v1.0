@@ -15,7 +15,7 @@ export function createRecoveryStore(cfg, accessToken, { fetch = globalThis.fetch
   };
   const scope = (table) => {
     tableName(table);
-    return [param("website", "STRING", cfg.websiteId), param("table", "STRING", table)];
+    return [param("installation", "STRING", cfg.installationId), param("website", "STRING", cfg.websiteId), param("table", "STRING", table)];
   };
   async function query(sql, parameters) {
     const jobId = "idr_recovery_" + randomUUID().replaceAll("-", "");
@@ -45,7 +45,7 @@ export function createRecoveryStore(cfg, accessToken, { fetch = globalThis.fetch
     },
     async list(table, bootstrap) {
       if (!validDay(bootstrap)) throw new BigQueryError("invalid bootstrap day");
-      const rows = await query("SELECT CAST(day AS STRING), status FROM " + state + " WHERE website_id=@website AND table_name=@table AND day>@bootstrap ORDER BY day", [...scope(table), param("bootstrap", "DATE", bootstrap)]);
+      const rows = await query("SELECT CAST(day AS STRING), status FROM " + state + " WHERE installation_id=@installation AND website_id=@website AND table_name=@table AND day>@bootstrap ORDER BY day", [...scope(table), param("bootstrap", "DATE", bootstrap)]);
       const seen = new Set();
       return rows.map(([day, status]) => {
         if (!validDay(day) || seen.has(day) || !["loaded","empty_confirmed","failed"].includes(status)) throw new BigQueryError("invalid or duplicate recovery checkpoint");
@@ -65,7 +65,7 @@ export function createRecoveryStore(cfg, accessToken, { fetch = globalThis.fetch
     async save(table, day, status, count) {
       if (!validDay(day) || !["loaded","empty_confirmed","failed"].includes(status) ||
         (status === "failed" ? count !== null : !Number.isSafeInteger(count) || count < 0 || (status === "loaded" ? count === 0 : count !== 0))) throw new BigQueryError("invalid recovery checkpoint");
-      await query("MERGE " + state + " T USING (SELECT @website AS website_id, @table AS table_name, @day AS day, @status AS status, @count AS row_count) S ON T.website_id=S.website_id AND T.table_name=S.table_name AND T.day=S.day WHEN MATCHED AND (T.status='failed' OR S.status!='failed') THEN UPDATE SET status=S.status,row_count=S.row_count,updated_at=CURRENT_TIMESTAMP() WHEN NOT MATCHED THEN INSERT (website_id,table_name,day,status,row_count,updated_at) VALUES (S.website_id,S.table_name,S.day,S.status,S.row_count,CURRENT_TIMESTAMP())", [...scope(table), param("day","DATE",day), param("status","STRING",status), param("count","INT64",count)]);
+      await query("MERGE " + state + " T USING (SELECT @installation AS installation_id, @website AS website_id, @table AS table_name, @day AS day, @status AS status, @count AS row_count) S ON T.installation_id=S.installation_id AND T.website_id=S.website_id AND T.table_name=S.table_name AND T.day=S.day WHEN MATCHED AND (T.status='failed' OR S.status!='failed') THEN UPDATE SET status=S.status,row_count=S.row_count,updated_at=CURRENT_TIMESTAMP() WHEN NOT MATCHED THEN INSERT (installation_id,website_id,table_name,day,status,row_count,updated_at) VALUES (S.installation_id,S.website_id,S.table_name,S.day,S.status,S.row_count,CURRENT_TIMESTAMP())", [...scope(table), param("day","DATE",day), param("status","STRING",status), param("count","INT64",count)]);
     },
   };
 }
