@@ -93,6 +93,7 @@ export const RUNTIME_GRANTS: Readonly<Record<string, TableGrant>> = {
   deployment_controls: { select: true },
   company_observations: { select: true, insert: true, update: ["id"], delete: true },
   company_observation_refs: { select: true, insert: true },
+  waterfall_candidate_refs: { select: true, insert: true },
   company_scope_stats: { select: true, insert: true, update: true },
   feed_tombstones: { select: true },
   feed_retention_watermarks: { select: true },
