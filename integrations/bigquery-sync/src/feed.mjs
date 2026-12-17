@@ -2,7 +2,7 @@ export const FEED_PATH = "/v1/reporting/observations";
 export const FEED_CONTRACT = "reporting-feed.v1";
 
 const ACQUISITION = new Set(["direct", "search", "social", "email", "paid", "referral", "internal", "unknown"]);
-const METHODS = new Set(["cache", "provider"]);
+const METHODS = new Set(["cache", "provider", "waterfall"]);
 const CURSOR_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const DECIMAL_ID_RE = /^[1-9][0-9]{0,19}$/;
 
@@ -94,6 +94,7 @@ function parseItem(item, index) {
       isNullableString(item.organisation_name, 4096) &&
       isTimestamp(item.observed_at) &&
       METHODS.has(item.method) &&
+      (item.method === "waterfall" ? ["high", "medium"].includes(item.confidence) : item.confidence == null) &&
       isNullableString(item.page_key, 1024) &&
       (item.acquisition === null || ACQUISITION.has(item.acquisition)) &&
       isNullableString(item.entrance_contract, 64);
@@ -106,6 +107,7 @@ function parseItem(item, index) {
       organisation_name: item.organisation_name,
       observed_at: item.observed_at,
       method: item.method,
+      ...(item.method === "waterfall" ? { confidence: item.confidence } : {}),
       page_key: item.page_key,
       acquisition: item.acquisition,
       entrance_contract: item.entrance_contract,
