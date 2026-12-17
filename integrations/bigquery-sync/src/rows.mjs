@@ -12,6 +12,7 @@ export function toRows(items, syncedAt) {
       organisation_name: item.organisation_name,
       observed_at: item.observed_at,
       method: item.method,
+      ...(item.method === "waterfall" ? { confidence: item.confidence } : {}),
       page_key: item.page_key,
       acquisition: item.acquisition,
       entrance_contract: item.entrance_contract,
