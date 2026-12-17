@@ -10,6 +10,7 @@ import { readFeed } from "./feed.mjs";
 import { toRows } from "./rows.mjs";
 import { recoverDaily } from "./recovery.mjs";
 import { createRecoveryStore } from "./recovery-store.mjs";
+import { acquireRunLock } from "./run-lock.mjs";
 
 /**
  * One run: company visits first (the reporting feed into BQ_TABLE), then the
@@ -36,6 +37,19 @@ export async function run({
   } catch (e) {
     log(failure("idr_bigquery_sync", e, env.IDR_REPORTING_TOKEN, started));
     return { ok: false };
+  }
+  let release;
+  if (cfg.recoveryMode === "checkpoint") {
+    try {
+      release = await acquireRunLock(cfg, accessToken, { fetch });
+      if (!release) {
+        log({severity:"ERROR",event:"idr_bigquery_run_lock",outcome:"busy"});
+        return {ok:false};
+      }
+    } catch (e) {
+      log(failure("idr_bigquery_run_lock",e,cfg.token,started));
+      return {ok:false};
+    }
   }
   const companyStep = async () => {
     try {
@@ -94,7 +108,14 @@ export async function run({
     bots = await botStep();
     events = await eventStep();
   }
-  const ok = rows !== null && activity.ok && bots.ok && events.ok;
+  let ok = rows !== null && activity.ok && bots.ok && events.ok;
+  // A failed step may have an ambiguous in-flight BigQuery job. Keep the lock
+  // until operator reconciliation rather than allow another writer.
+  if (release && ok) {
+    try { await release(); } catch(e) { log(failure("idr_bigquery_run_lock",e,cfg.token,started)); ok=false; }
+  } else if (release) {
+    log({severity:"ERROR",event:"idr_bigquery_run_lock",outcome:"retained_after_failure"});
+  }
   if (cfg.recoveryMode === "checkpoint") log({ severity: ok ? "INFO" : "ERROR", event: "idr_bigquery_run_summary", outcome: ok ? "ok" : "failed", company_rows: rows?.length ?? null, activity_rows: activity.rows, bot_days: bots.results ?? [], event_days: events.results ?? [], bot_remaining: bots.remaining ?? null, event_remaining: events.remaining ?? null });
   return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
 }
