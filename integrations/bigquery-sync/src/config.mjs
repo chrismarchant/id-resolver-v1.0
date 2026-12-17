@@ -83,7 +83,20 @@ export function readConfig(env) {
     }
   }
 
+  const sourceShadowMode = env.BQ_SOURCE_SHADOW_MODE || "off";
+  if (!["off", "on"].includes(sourceShadowMode)) throw new ConfigError("invalid BQ_SOURCE_SHADOW_MODE");
+  const shadow = {};
+  if (sourceShadowMode === "on") {
+    const start = env.BQ_SOURCE_SHADOW_START;
+    if (typeof start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) || new Date(start).toISOString().slice(0,10) !== start) throw new ConfigError("BQ_SOURCE_SHADOW_START must be a verified UTC date");
+    const installation = env.IDR_INSTALLATION_ID;
+    if (typeof installation !== "string" || !installation.trim() || installation.length > 128) throw new ConfigError("IDR_INSTALLATION_ID must match the resolver installation");
+    if ([table, activityTable, botVisitsTable, eventsTable].includes("source_shadow_daily")) throw new ConfigError("source shadow destination conflicts with another table");
+    Object.assign(shadow,{sourceShadowStart:start,sourceShadowInstallation:installation,sourceShadowTable:"source_shadow_daily"});
+  }
   return {
+    sourceShadowMode,
+    ...shadow,
     reportingUrl: `${url.origin}${url.pathname.replace(/\/+$/, "")}`,
     token,
     websiteId,
