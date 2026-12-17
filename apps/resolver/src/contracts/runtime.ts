@@ -57,6 +57,9 @@ export interface PipelineConfig {
     allow_documentation_ranges?: boolean;
     /** Published cloud and crawler ranges: off (default), shadow (log only) or enforce (exclude without a lookup). */
     hosting_ranges_mode?: HostingRangesMode;
+    shadow_sources_mode?: "off" | "on" | "enforce";
+    prefilter_veto_rule?: "any" | "both";
+    prefilter_audit_rate?: number;
   };
 }
 
@@ -122,6 +125,7 @@ export const OUTCOME_REASONS = [
   "ip_ineligible",
   "ip_invalid",
   "ip_hosting_range",
+  "prefilter_vetoed",
   "deadline_exceeded",
   "database_error",
   "internal_error",
