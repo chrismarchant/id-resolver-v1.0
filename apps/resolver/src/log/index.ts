@@ -95,6 +95,7 @@ export const LOG_FIELDS = [
   "usage_type",
   // Watch-only source comparison: a mode, verdict categories, a file date and size; never an address, name or domain.
   "mode",
+  "veto_rule",
   "ipapi",
   "iplocate",
   "ipnetdb",
