@@ -289,7 +289,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       );
     } catch (err) {
       if (err instanceof RunnerOverloadedError || err instanceof RunnerStoppedError) {
-        logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: "capacity", count: 1 });
+        logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: "overload", count: 1 });
         return reject(reply, err instanceof RunnerOverloadedError ? "overloaded" : "not_ready");
       }
       logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: "internal", count: 1 });
