@@ -142,6 +142,13 @@ async function syncRecoveredTable({ cfg, accessToken, fetch, now, log, bigQueryO
     const store = createRecoveryStore(cfg, accessToken, { fetch, ...bigQueryOptions });
     const result = await recoverDaily({ cfg, table, bootstrap, schema, read, toRowsByDay, store, accessToken, fetch, now, bigQueryOptions });
     log({ severity: result.ok ? "INFO" : "ERROR", event, outcome: result.ok ? "ok" : "failed", table, rows: result.rows, days: result.results, remaining: result.remaining, duration_ms: Date.now() - started });
+    try {
+      const freshness = await store.freshness(table, now());
+      log({ severity: freshness.stale ? "WARNING" : "INFO", event: "idr_bigquery_freshness", table, stale: freshness.stale, age_seconds: freshness.ageSeconds, threshold_seconds: 93600 });
+    } catch {
+      log({ severity: "ERROR", event: "idr_bigquery_freshness", table, outcome: "failed" });
+      return { ...result, ok: false };
+    }
     return result;
   } catch (e) {
     log(failure(event, e, cfg.token, started));
