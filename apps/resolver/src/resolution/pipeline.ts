@@ -138,6 +138,7 @@ const outcome = (status: ResolutionOutcome["status"], reason: OutcomeReason, sou
  * the cache row and the observation; the caller learns only the status.
  */
 export function outcomeFromCacheRow(row: CacheRow): ResolutionOutcome {
+  if (row.status === "excluded" && row.exclusionReason === "prefilter_vetoed") return outcome("excluded", "prefilter_vetoed", "prefilter");
   switch (row.status) {
     case "qualified":
       if (!row.company || row.companyId === null) return outcome("unknown", "cache_fresh", "cache");
@@ -257,6 +258,7 @@ export async function runJob(
   const { cache, usage, controls, companies, activity, provider, logger } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const policy = config.policy;
+  const prefilterRule = policy.shadow_sources_mode === "enforce" ? (policy.prefilter_veto_rule ?? "any") : undefined;
   const started = now().getTime();
   const scope: UsageScope = {
     installationId: config.installation_id,
@@ -332,12 +334,14 @@ export async function runJob(
   // Watch-only source comparison: the handle for this cache miss and what Enrich did (set on every path after the miss).
   let shadowHandle: ShadowHandle | null = null;
   let enrichSummary: EnrichSummary | null = null;
+  let auditSelected = false;
+  let prefilterSkipped = false;
   const finish = (o: ResolutionOutcome): ResolutionOutcome => {
     if (shadowHandle) {
       const handle = shadowHandle;
       shadowHandle = null;
       try {
-        handle.complete(enrichSummary ?? { kind: "not_called", reason: "internal_error" });
+        handle.complete(enrichSummary ?? { kind: "not_called", reason: "internal_error" }, { selected: auditSelected, called: dispatched, skipped: prefilterSkipped });
       } catch {
         // A comparison failure never changes the job.
       }
@@ -446,7 +450,7 @@ export async function runJob(
     checkpoint();
 
     // 3. Reserve. Liveness, expiry and takeover are decided by the database clock.
-    const reservation = await repo(() => cache.reserve(k, { leaseMs: policy.lease_ms }));
+    const reservation = await repo(() => cache.reserve(k, { leaseMs: policy.lease_ms, ...(prefilterRule ? { prefilterVetoRule: prefilterRule } : {}) }));
     const reservedAt = now().getTime();
     logger.debug("reservation", { outcome: reservation.kind });
     if (reservation.kind === "fresh") {
@@ -461,7 +465,7 @@ export async function runJob(
       for (let t = now().getTime(); t < waitUntil; t = now().getTime()) {
         await sleep(Math.max(1, Math.min(policy.pending_poll_ms, waitUntil - t)));
         checkpoint();
-        const row = await repo(() => cache.readFresh(k));
+        const row = await repo(() => cache.readFresh(k, prefilterRule));
         if (row) {
           logger.debug("cache_lookup", { outcome: "hit_after_wait" });
           const hit = await activityForRow(row);
@@ -482,6 +486,34 @@ export async function runJob(
         shadowHandle = deps.shadow.observe(ip.canonical, fingerprint, { hostingRangeMatched: hostingRange !== null });
       } catch {
         shadowHandle = null;
+      }
+    }
+
+    // 3c. Enforcement waits at most one second, preserving the normal provider budget.
+    // A missing handle, overload, slow source or rejection always defers to Enrich.
+    if (prefilterRule && shadowHandle?.eligibility) {
+      const waitMs = Math.max(0, Math.min(1000, job.deadline_at_ms - now().getTime() - DEADLINE_COMMIT_BUDGET_MS - MIN_PROVIDER_TIMEOUT_MS, reservation.leaseRemainingMs - (now().getTime() - reservedAt) - LEASE_COMMIT_BUDGET_MS - MIN_PROVIDER_TIMEOUT_MS));
+      let eligible = false;
+      if (waitMs > 0) {
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          eligible = await Promise.race([shadowHandle.eligibility, new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), waitMs); })]);
+        } catch { /* fail open */ } finally { clearTimeout(timer); }
+      }
+      checkpoint();
+      if (eligible) {
+        auditSelected = Math.random() < (policy.prefilter_audit_rate ?? 0);
+        if (!auditSelected) {
+          const committed = await repo(() => cache.commitResolved(k, token!, { status: "excluded", company: null, checkedAt: now(), ttlMs: policy.ttl_excluded_ms, exclusionReason: "prefilter_vetoed", prefilterVetoRule: prefilterRule }));
+          token = null;
+          if (committed.kind === "committed") {
+            prefilterSkipped = true;
+            enrichSummary = { kind: "not_called", reason: "prefilter_vetoed" };
+            await count("excluded_results");
+            return finish(outcome("excluded", "prefilter_vetoed", "prefilter"));
+          }
+          return finish(outcome("pending", "lease_lost"));
+        }
       }
     }
 
