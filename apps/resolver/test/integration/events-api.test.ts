@@ -344,6 +344,8 @@ describe("POST /v1/events (event.v1)", () => {
           const r = await post(event(), auth, held);
           expect(r.statusCode).toBe(503);
           expect(r.json()).toEqual({ version: "1", error: "not_ready" });
+          expect(r.headers["retry-after"]).toBe("1");
+          expect(logger.entries.some((e) => e["event"] === "persist_failed" && e["route"] === EVENTS_ROUTE && e["category"] === "database" && e["count"] === 1)).toBe(true);
         }
         fail = false;
         const after = post(event(), auth, held);
