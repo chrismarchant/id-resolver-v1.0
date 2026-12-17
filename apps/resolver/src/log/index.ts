@@ -12,6 +12,7 @@ export const LOG_EVENTS = [
   "server_stopped",
   "config_loaded",
   "request_rejected",
+  "persist_failed",
   "request_completed",
   "job_started",
   "job_finished",
