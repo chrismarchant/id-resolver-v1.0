@@ -157,7 +157,7 @@ meta AS MATERIALIZED (
 ),
 obs AS (
   SELECT o.txid, 0 AS kind, o.id, o.company_id, c.domain, c.organisation_name, o.observed_at,
-         o.source, o.page_key, o.acquisition, o.entrance_contract, NULL::timestamptz AS erased_at
+         o.source, o.page_key, o.acquisition, o.entrance_contract, o.confidence, NULL::timestamptz AS erased_at
   FROM company_observations o
   JOIN companies c ON c.id = o.company_id
   WHERE o.installation_id = $1::text AND o.website_id = $2::text
@@ -169,7 +169,7 @@ obs AS (
 tomb AS (
   SELECT t.txid, 1 AS kind, t.id, t.company_id, NULL::text AS domain, NULL::text AS organisation_name,
          NULL::timestamptz AS observed_at, NULL::text AS source, NULL::text AS page_key,
-         NULL::text AS acquisition, NULL::text AS entrance_contract, t.erased_at
+         NULL::text AS acquisition, NULL::text AS entrance_contract, NULL::text AS confidence, t.erased_at
   FROM feed_tombstones t
   WHERE t.installation_id = $1::text AND t.website_id = $2::text
     AND (t.txid, t.id) > ($5::xid8, $6::bigint)
@@ -187,7 +187,7 @@ items AS (
 SELECT m.horizon::text AS horizon, m.wm_txid::text AS wm_txid, m.wm_id::text AS wm_id,
        i.txid::text AS txid, i.kind, i.id::text AS id, i.company_id::text AS company_id,
        i.domain, i.organisation_name, i.observed_at, i.source, i.page_key, i.acquisition,
-       i.entrance_contract, i.erased_at
+       i.entrance_contract, i.confidence, i.erased_at
 FROM meta m
 LEFT JOIN items i ON true
 ORDER BY i.txid, i.kind, i.id`;
@@ -206,7 +206,8 @@ interface FeedRow {
   domain: string | null;
   organisation_name: string | null;
   observed_at: Date | null;
-  source: "cache" | "provider" | null;
+  source: "cache" | "provider" | "waterfall" | null;
+  confidence: "high" | "medium" | null;
   page_key: string | null;
   acquisition: AcquisitionClass | null;
   entrance_contract: string | null;
@@ -255,7 +256,8 @@ function toFeedRecord(r: FeedRow): FeedRecord {
     domain: r.domain as string,
     organisationName: r.organisation_name,
     observedAt: r.observed_at as Date,
-    method: r.source === "provider" ? "provider" : "cache",
+    method: r.source === "waterfall" ? "waterfall" : r.source === "provider" ? "provider" : "cache",
+    ...(r.source === "waterfall" && r.confidence ? { confidence: r.confidence } : {}),
     pageKey: r.page_key,
     acquisition: r.acquisition,
     entranceContract: r.entrance_contract,
