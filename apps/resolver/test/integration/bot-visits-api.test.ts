@@ -267,6 +267,8 @@ describe("bot-visit.v1", () => {
         const r = await post(visit(), auth, s);
         expect(r.statusCode).toBe(503);
         expect(r.json()).toEqual({ version: "1", error: "not_ready" });
+        expect(r.headers["retry-after"]).toBe("1");
+        expect(logger.entries.some((e) => e["event"] === "persist_failed" && e["route"] === BOT_VISITS_ROUTE && e["category"] === "database" && e["count"] === 1)).toBe(true);
       } finally {
         await s.close();
       }
