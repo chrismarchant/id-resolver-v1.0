@@ -494,3 +494,48 @@ describe("shadow runner: review hardening", () => {
     expect(t.repo.get(day1, "dropped_duplicate")).toBe(25);
   });
 });
+
+describe("shadow runner: prefilter telemetry", () => {
+  const hosting: ApiSourceOutcome = { kind: "ok", signals: { companyName: null, companyDomain: null, companyType: "hosting", asnType: "hosting", hosting: true, mobile: false, anonymous: false } };
+  const make = (mode: "on" | "enforce") => {
+    const t = setup({ mode, vetoRule: "any" });
+    t.ipapi.outcome = hosting;
+    t.iplocate.outcome = hosting;
+    return t;
+  };
+  it("measures a counterfactual veto against qualified Enrich in watch mode", async () => {
+    const t = make("on");
+    const h = t.runner.observe(IP_A, FP("a"))!;
+    expect(await h.eligibility).toBe(true);
+    h.complete(QUALIFIED);
+    await settle(t.runner);
+    expect(t.repo.get(day1, "prefilter_eligible")).toBe(1);
+    expect(t.repo.get(day1, "veto_enrich_business")).toBe(1);
+    expect(t.repo.get(day1, "waterfall_conflict")).toBe(1);
+  });
+  it("records an enforced skip", async () => {
+    const t = make("enforce");
+    const h = t.runner.observe(IP_A, FP("a"))!;
+    expect(await h.eligibility).toBe(true);
+    h.complete({ kind: "not_called", reason: "prefilter_vetoed" }, { selected: false, called: false, skipped: true });
+    await settle(t.runner);
+    for (const metric of ["prefilter_eligible", "prefilter_skipped", "waterfall_vetoed", "enrich_call_avoidable", "enrich_not_called"] as const) {
+      expect(t.repo.get(day1, metric)).toBe(1);
+    }
+  });
+  it("distinguishes blocked audits from dispatched qualifications", async () => {
+    const t = make("enforce");
+    const a = t.runner.observe(IP_A, FP("a"))!;
+    const b = t.runner.observe(IP_B, FP("b"))!;
+    expect(await a.eligibility).toBe(true);
+    expect(await b.eligibility).toBe(true);
+    a.complete({ kind: "not_called", reason: "cap_exhausted" }, { selected: true, called: false, skipped: false });
+    b.complete(QUALIFIED, { selected: true, called: true, skipped: false });
+    await settle(t.runner);
+    expect(t.repo.get(day1, "prefilter_eligible")).toBe(2);
+    expect(t.repo.get(day1, "prefilter_audit_selected")).toBe(2);
+    expect(t.repo.get(day1, "prefilter_audit_called")).toBe(1);
+    expect(t.repo.get(day1, "prefilter_audit_business")).toBe(1);
+    expect(t.repo.get(day1, "veto_enrich_business")).toBe(1);
+  });
+});
