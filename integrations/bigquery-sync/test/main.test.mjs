@@ -114,6 +114,7 @@ test("checkpoint mode attempts independent steps after observations fail", async
   const fetch = recordingFetch(({url,init}) => {
     if (url === METADATA_TOKEN_URL) return json(200,{access_token:"ya29.x"});
     if (url.startsWith("https://storage.googleapis.com/upload/")) return json(200,{generation:"123"});
+    if (url.startsWith("https://storage.googleapis.com/storage/") && init.method==="DELETE") return new Response(null,{status:204});
     if (url.includes("/v1/reporting/observations")) return json(500,{});
     if (url.includes("/v1/reporting/activity")) return json(200,activityBody([activityItem("2026-11-05")]));
     if (url.endsWith("/jobs")) { const body=JSON.parse(init.body); jobs.set(body.jobReference.jobId,body.configuration.query?.query); return json(200,{}); }
@@ -130,6 +131,7 @@ test("checkpoint mode attempts independent steps after observations fail", async
   assert.equal(result.activity_rows,1);
   assert.equal(result.bot_visit_rows,0);
   assert.equal(result.event_rows,0);
+  assert.ok(fetch.calls.some(c=>c.init.method==="DELETE" && c.url.startsWith("https://storage.googleapis.com/storage/")));
   assert.ok(fetch.calls.some(c=>c.url.includes("/v1/reporting/activity")));
   const queries = fetch.calls.filter(c=>c.url.endsWith("/jobs")).map(c=>JSON.parse(c.init.body).configuration.query).filter(Boolean);
   for (const table of ["bot_visits","browser_events"]) assert.ok(queries.some(q=>q.queryParameters?.some(p=>p.name==="table" && p.parameterValue.value===table)));
