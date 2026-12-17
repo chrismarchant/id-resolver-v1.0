@@ -363,6 +363,7 @@ function toFeedItem(r: FeedRecord): FeedItemWire {
     organisation_name: r.organisationName,
     observed_at: r.observedAt.toISOString(),
     method: r.method,
+    ...(r.confidence !== undefined ? { confidence: r.confidence } : {}),
     page_key: r.pageKey,
     acquisition: r.acquisition,
     entrance_contract: r.entranceContract,
