@@ -34,7 +34,11 @@ export interface CacheCompany {
   qualificationCategory: string;
 }
 
+export type PrefilterCacheRule = "any" | "both";
+
 export interface CacheRow {
+  exclusionReason?: "prefilter_vetoed";
+  prefilterVetoRule?: PrefilterCacheRule;
   status: Exclude<CacheStatus, "pending">;
   company: CacheCompany | null;
   /** Durable company identity linked to this row (null unless qualified). */
@@ -60,6 +64,8 @@ export type ReservationResult =
   | { kind: "pending"; leaseExpiresAt: Date; leaseRemainingMs: number };
 
 export interface CommitOutcome {
+  exclusionReason?: "prefilter_vetoed";
+  prefilterVetoRule?: PrefilterCacheRule;
   status: Exclude<CacheStatus, "pending">;
   company: CacheCompany | null;
   /** Result metadata (when the provider answered, as the worker saw it); never a lease or expiry input. */
@@ -76,14 +82,14 @@ export type CommitResult =
 
 export interface CacheRepository {
   /** Returns a fresh (by database time) non-pending row, or null. Never blocks. */
-  readFresh(key: CacheKey): Promise<CacheRow | null>;
+  readFresh(key: CacheKey, prefilterVetoRule?: PrefilterCacheRule): Promise<CacheRow | null>;
   /**
    * Atomically: return a fresh row if one exists; otherwise acquire the lookup
    * if the row is absent, expired, or pending with an expired lease; otherwise
    * report pending. Exactly one concurrent caller may receive "acquired" for a
    * given key while a lease is live.
    */
-  reserve(key: CacheKey, opts: { leaseMs: number }): Promise<ReservationResult>;
+  reserve(key: CacheKey, opts: { leaseMs: number; prefilterVetoRule?: PrefilterCacheRule }): Promise<ReservationResult>;
   /**
    * Fenced write: succeeds only if `token` still owns a live lease.
    * Returns "lost_lease" when the reservation expired or was taken over.
