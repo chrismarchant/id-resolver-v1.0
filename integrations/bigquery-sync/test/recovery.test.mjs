@@ -11,7 +11,7 @@ const cfg = { retentionDays: 30, recoveryMaxDays: 3 };
 test("legacy is the default; checkpoint requires explicit verified settings", () => {
   assert.equal(readConfig(ENV).recoveryMode, "legacy");
   assert.throws(() => readConfig({ ...ENV, BQ_SYNC_RECOVERY_MODE: "checkpoint" }), /BOOTSTRAP/);
-  const c = readConfig({ ...ENV, BQ_SYNC_RECOVERY_MODE: "checkpoint", BQ_BOT_BOOTSTRAP_DAY: bootstrap, BQ_EVENTS_BOOTSTRAP_DAY: bootstrap, IDR_INSTALLATION_ID: "test-installation", IDR_RETENTION_DAYS: "30" });
+  const c = readConfig({ ...ENV, BQ_SYNC_RECOVERY_MODE: "checkpoint", BQ_BOT_BOOTSTRAP_DAY: bootstrap, BQ_EVENTS_BOOTSTRAP_DAY: bootstrap, BQ_SYNC_LOCK_BUCKET: "test-lock-bucket", IDR_INSTALLATION_ID: "test-installation", IDR_RETENTION_DAYS: "30" });
   assert.equal(c.retentionDays, 30);
   assert.equal(c.recoveryMaxDays, 3);
   assert.equal(validDay("2026-02-30"), false);
