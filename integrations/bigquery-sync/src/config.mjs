@@ -91,6 +91,8 @@ export function readConfig(env) {
       const d = env[key];
       if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d) throw new ConfigError(key + " must be a verified UTC date");
     }
+    const lockBucket = env.BQ_SYNC_LOCK_BUCKET;
+    if (typeof lockBucket !== "string" || !/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/.test(lockBucket)) throw new ConfigError("BQ_SYNC_LOCK_BUCKET must be a verified dedicated lock bucket");
     const installationId = env.IDR_INSTALLATION_ID;
     if (typeof installationId !== "string" || !installationId.trim() || installationId.length > 128) throw new ConfigError("IDR_INSTALLATION_ID must match the resolver installation");
     const retentionDays = Number(env.IDR_RETENTION_DAYS);
@@ -98,7 +100,7 @@ export function readConfig(env) {
     const recoveryMaxDays = Number(env.BQ_RECOVERY_MAX_DAYS || 3);
     if (!Number.isInteger(recoveryMaxDays) || recoveryMaxDays < 1 || recoveryMaxDays > 31) throw new ConfigError("BQ_RECOVERY_MAX_DAYS must be 1..31");
     if ([table, activityTable, botVisitsTable, eventsTable].includes("sync_daily_state")) throw new ConfigError("destination conflicts with recovery state");
-    Object.assign(recovery, { installationId, botBootstrap: env.BQ_BOT_BOOTSTRAP_DAY, eventsBootstrap: env.BQ_EVENTS_BOOTSTRAP_DAY, retentionDays, recoveryMaxDays });
+    Object.assign(recovery, { lockBucket, installationId, botBootstrap: env.BQ_BOT_BOOTSTRAP_DAY, eventsBootstrap: env.BQ_EVENTS_BOOTSTRAP_DAY, retentionDays, recoveryMaxDays });
   }
 
   return {
