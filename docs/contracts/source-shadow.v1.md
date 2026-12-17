@@ -1,10 +1,8 @@
 # Source comparison counters (`source-shadow.v1`)
 
-A watch-only measurement of how three extra IP-intelligence sources would do
+A measurement and optional pre-filter of how three extra IP-intelligence sources would do
 next to the existing Enrich lookup, so the owner can decide on a "waterfall"
-(the cheaper sources first, Enrich only when they cannot decide). It never
-changes how a visit is resolved, qualified or recorded, and it is off by
-default (`SHADOW_SOURCES_MODE=off`).
+(the cheaper sources first, Enrich only when they cannot decide). Watch-only mode (`on`) does not change resolution. Enforcement (`enforce`) may exclude an eligible lookup before any paid provider reservation. Both are off by default (`SHADOW_SOURCES_MODE=off`).
 
 ```
 cache miss ─▶ pipeline (unchanged) ─▶ Enrich (when enabled, within cap) ─▶ outcome
@@ -105,6 +103,39 @@ decided in this order:
 | `no_data` | ipapi.is and IPLocate both failed or are not configured, and IPNetDB is unavailable or disabled. |
 | `inconclusive` | Otherwise: isp, none or business without a domain. Enrich would still be needed. A business only Enrich knew lands here. |
 
+## Pre-filter metrics (additive)
+
+The original waterfall verdict is retrospective; it is not the exclusion
+decision. In particular, an Enrich qualification accompanied by an API veto
+can be a waterfall conflict. Do not use historical waterfall_vetoed alone
+as evidence that enforcement is safe.
+
+The pre-filter uses the same predicate in watch-only and enforce modes.
+Both business verdicts, including business_no_domain, block exclusion.
+An error, timeout, quota exhaustion or rejected key from either configured
+API fails open. Disabled sources do not vote; at least one real API verdict
+is required. IPNetDB never votes. Under any, one API veto or a published
+hosting-range match suffices; under both, two API vetoes or one API veto plus
+a hosting-range match are required. ISP verdicts alone do not veto.
+
+| metric | meaning |
+| --- | --- |
+| `prefilter_eligible` | Measured lookup satisfying the configured exclusion predicate, independently of Enrich. |
+| `prefilter_skipped` | Eligible, unaudited lookup excluded before paid-provider reservation, with a successful fenced cache commit. |
+| `prefilter_audit_selected` | Eligible lookup selected for audit in enforce mode. |
+| `prefilter_audit_called` | Selected audit for which the provider lookup was dispatched; cap- or kill-switch-blocked audits do not count. |
+| `prefilter_audit_business` | Dispatched audit in which Enrich qualified a business. The qualification is retained. |
+| `veto_enrich_business` | Lookup satisfying the exclusion predicate that Enrich nevertheless qualified: all measured lookups in on mode, dispatched audits only in enforce mode. |
+
+These overlapping counters are additional to the original metric groups and
+are not expected to sum to observed. In enforce mode a bounded wait may
+expire before the sources finish; a later eligible verdict may be measured
+but does not retroactively exclude a visit. Queue drops and cache hits are
+not eligible measurements. Compare veto_enrich_business with
+enrich_resolved_business during watch-only measurement; do not combine
+watch-only and enforcement periods as though their sampling were identical.
+Counters contain no identifiers.
+
 ## Derived figures
 
 - **Share of Enrich calls a waterfall could save:** `enrich_call_avoidable ÷ observed`.
@@ -114,5 +145,5 @@ decided in this order:
 
 ## Accuracy
 
-- Counters are written beside the request, never delaying it; a database failure can lose a day's counts for one address (logged as `shadow_write_failed`). The request counters are exact.
+- Counters are written beside the request; watch-only mode does not wait for sources, while enforcement may wait up to one second for eligibility; a database failure can lose a day's counts for one address (logged as `shadow_write_failed`). The request counters are exact.
 - Counts are kept (not pruned by observation retention): they hold no identifier.
