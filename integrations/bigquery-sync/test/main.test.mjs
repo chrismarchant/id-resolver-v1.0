@@ -123,7 +123,7 @@ test("checkpoint mode attempts independent steps after observations fail", async
   });
   // The bootstrap is yesterday; list returns no pending checkpoints, so no daily
   // partition writes are needed. Both daily state queries must still run.
-  const env = {...ENV,BQ_SYNC_RECOVERY_MODE:"checkpoint",BQ_BOT_BOOTSTRAP_DAY:"2026-11-05",BQ_EVENTS_BOOTSTRAP_DAY:"2026-11-05",IDR_RETENTION_DAYS:"30"};
+  const env = {...ENV,BQ_SYNC_RECOVERY_MODE:"checkpoint",BQ_BOT_BOOTSTRAP_DAY:"2026-11-05",BQ_EVENTS_BOOTSTRAP_DAY:"2026-11-05",IDR_INSTALLATION_ID:"test-installation",IDR_RETENTION_DAYS:"30"};
   const result = await run({env,fetch,log:e=>logs.push(e),now:()=>new Date("2026-11-06T10:00:00Z"),bigQueryOptions:fast});
   assert.equal(result.ok,false);
   assert.equal(result.activity_rows,1);
