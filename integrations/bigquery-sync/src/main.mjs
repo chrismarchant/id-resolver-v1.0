@@ -8,6 +8,8 @@ import { EVENTS_SCHEMA, readEvents, toEventRowsByDay } from "./events.mjs";
 import { readConfig } from "./config.mjs";
 import { readFeed } from "./feed.mjs";
 import { toRows } from "./rows.mjs";
+import { recoverDaily } from "./recovery.mjs";
+import { createRecoveryStore } from "./recovery-store.mjs";
 
 /**
  * One run: company visits first (the reporting feed into BQ_TABLE), then the
@@ -30,10 +32,16 @@ export async function run({
   let rows;
   try {
     cfg = readConfig(env);
+    if (cfg.recoveryMode === "checkpoint") accessToken = await metadataAccessToken({ fetch });
+  } catch (e) {
+    log(failure("idr_bigquery_sync", e, env.IDR_REPORTING_TOKEN, started));
+    return { ok: false };
+  }
+  try {
     const items = await readFeed(cfg, { fetch });
     const mapped = toRows(items, now().toISOString());
     rows = mapped.rows;
-    accessToken = await metadataAccessToken({ fetch });
+    accessToken ??= await metadataAccessToken({ fetch });
     const jobId = await replaceTable(cfg, rows, accessToken, { fetch, ...bigQueryOptions });
     log({
       severity: "INFO",
@@ -48,29 +56,35 @@ export async function run({
     });
   } catch (e) {
     log(failure("idr_bigquery_sync", e, cfg?.token ?? env.IDR_REPORTING_TOKEN, started));
-    return { ok: false };
+    if (cfg.recoveryMode !== "checkpoint") return { ok: false };
+    rows = null;
   }
 
   const activity = await syncActivity({ cfg, accessToken, fetch, now, log, bigQueryOptions });
-  const bots = await syncDailyTable({
+  const daily = cfg.recoveryMode === "checkpoint" ? syncRecoveredTable : syncDailyTable;
+  const bots = await daily({
     cfg, accessToken, fetch, now, log, bigQueryOptions,
     event: "idr_bigquery_bot_visits_sync",
     table: cfg.botVisitsTable,
+    bootstrap: cfg.botBootstrap,
     schema: BOT_VISITS_SCHEMA,
     read: readBotVisits,
     toRowsByDay: toBotVisitRowsByDay,
     notDeployed: "bot_visits_route_not_deployed",
   });
-  const events = await syncDailyTable({
+  const events = await daily({
     cfg, accessToken, fetch, now, log, bigQueryOptions,
     event: "idr_bigquery_events_sync",
     table: cfg.eventsTable,
+    bootstrap: cfg.eventsBootstrap,
     schema: EVENTS_SCHEMA,
     read: readEvents,
     toRowsByDay: toEventRowsByDay,
     notDeployed: "events_route_not_deployed",
   });
-  return { ok: activity.ok && bots.ok && events.ok, rows: rows.length, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
+  const ok = rows !== null && activity.ok && bots.ok && events.ok;
+  if (cfg.recoveryMode === "checkpoint") log({ severity: ok ? "INFO" : "ERROR", event: "idr_bigquery_run_summary", outcome: ok ? "ok" : "failed", company_rows: rows?.length ?? null, activity_rows: activity.rows, bot_days: bots.results ?? [], event_days: events.results ?? [], bot_remaining: bots.remaining ?? null, event_remaining: events.remaining ?? null });
+  return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
 }
 
 /**
@@ -103,6 +117,20 @@ async function syncDailyTable({ cfg, accessToken, fetch, now, log, bigQueryOptio
     }
     log({ severity: "INFO", event, outcome: "ok", from: days[0], to: days[days.length - 1], days_loaded: jobs.length, rows: items.length, table, duration_ms: Date.now() - started });
     return { ok: true, rows: items.length };
+  } catch (e) {
+    log(failure(event, e, cfg.token, started));
+    return { ok: false, rows: null };
+  }
+}
+
+/** Checkpoint mode is a separate failure boundary for each daily table. */
+async function syncRecoveredTable({ cfg, accessToken, fetch, now, log, bigQueryOptions, event, table, bootstrap, schema, read, toRowsByDay }) {
+  const started = Date.now();
+  try {
+    const store = createRecoveryStore(cfg, accessToken, { fetch, ...bigQueryOptions });
+    const result = await recoverDaily({ cfg, table, bootstrap, schema, read, toRowsByDay, store, accessToken, fetch, now, bigQueryOptions });
+    log({ severity: result.ok ? "INFO" : "ERROR", event, outcome: result.ok ? "ok" : "failed", table, rows: result.rows, days: result.results, remaining: result.remaining, duration_ms: Date.now() - started });
+    return result;
   } catch (e) {
     log(failure(event, e, cfg.token, started));
     return { ok: false, rows: null };
