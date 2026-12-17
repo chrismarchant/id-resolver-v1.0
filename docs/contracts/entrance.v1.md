@@ -72,3 +72,9 @@ above implied that `false` means nothing was stored.
   not cancelled; it may commit after the answer, in which case the
   observation exists and the reporting feed serves it.
 * Repeating the `entrance_id` never records a second observation.
+
+### Opt-in retryable persistence acknowledgement (Part E)
+
+`PERSIST_FAILURE_MODE=legacy` (default) preserves the existing HTTP status contract. With `retryable`, database errors, internal errors, deadline expiry, pending resolution and unconfirmed qualified observations return `503 not_ready` rather than a successful acknowledgement. The error body is unchanged and carries no identity. A 503 includes `Retry-After: 1` (seconds). Valid non-matches, exclusions and intentional disablement remain HTTP 200. A 503 does not prove that no write occurred: a late transaction may commit. Retry with the same entrance_id and payload, only within the existing replay window and only in a bounded background context. Observation deduplication does not guarantee exactly-once provider charges or usage accounting.
+
+The browser collector's first-party 204 acknowledges local acceptance for asynchronous delivery only, not durable resolver storage. No browser-side retry queue or new tracking identifier is introduced.

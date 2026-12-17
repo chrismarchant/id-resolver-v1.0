@@ -264,6 +264,41 @@ describe("end-to-end vertical slice", () => {
     await db.controls.setEnrichmentEnabled("inst-test", true, "e2e");
   });
 
+  it("a closed PostgreSQL pool fails all three ingestion routes without acknowledging persistence", async () => {
+    // A separate real pool is closed deliberately; the shared test database
+    // and the other tests remain untouched. No mock runner or repository.
+    const failedDb = await createTestDb({ max: 2 });
+    const config = testConfig({ PERSIST_FAILURE_MODE: "retryable", EVENTS_ENABLED: "true", BOT_VISITS_ENABLED: "true", PROVIDER_MODE: "live", ENRICH_API_BASE_URL: mock.url, ENRICH_API_KEY: "sk_test_placeholder_key" });
+    const pipeline = buildPipelineConfig(config);
+    const failureLogger = createMemoryLogger();
+    const failedRunner = createRunner({
+      config: pipeline,
+      deps: { cache: failedDb.cache, usage: failedDb.usage, controls: failedDb.controls, companies: failedDb.companies, activity: failedDb.activity, provider: createProvider(pipeline.provider) },
+      logger: failureLogger,
+      capacity: config.MAX_CONCURRENT_JOBS,
+    });
+    const failedApp = await buildServer({ config, logger: failureLogger, runner: failedRunner, ping: () => failedDb.ping(), events: failedDb.events, botVisits: failedDb.botVisits });
+    await failedDb.close();
+    try {
+      const requests = [
+        { url: "/v1/entrances", payload: entranceBody(QUALIFIED_IP) },
+        { url: "/v1/bot-visits", payload: { contract: "bot-visit.v1", website_id: "site-test", visit_id: newEntranceId(), occurred_at: new Date().toISOString(), page_key: "/pricing", bot_name: "GPTBot", bot_category: "ai_crawler", user_agent_family: "GPTBot" } },
+        { url: "/v1/events", payload: { contract: "event.v1", website_id: "site-test", event_id: newEntranceId(), occurred_at: new Date().toISOString(), page_key: "/pricing", type: "page_view", name: "page_view", consent: "granted" } },
+      ];
+      for (const request of requests) {
+        const res = await failedApp.inject({ method: "POST", headers: auth, ...request });
+        expect(res.statusCode).toBe(503);
+        expect(res.headers["retry-after"]).toBe("1");
+        expect(res.json()).toEqual({ version: "1", error: "not_ready" });
+      }
+      expect(hits(QUALIFIED_IP)).toBe(0);
+      expect(failureLogger.entries.filter((e) => e["event"] === "persist_failed").map((e) => [e["route"], e["category"], e["count"]])).toEqual(requests.map((r) => [r.url, "database", 1]));
+    } finally {
+      await failedApp.close();
+      await failedRunner.shutdown(2_000);
+    }
+  });
+
   it("jobs settle and free their slots; concurrency stays bounded; excess load gets 503 overloaded", async () => {
     const results = await Promise.all(Array.from({ length: 6 }, (_, i) => enter(`203.0.113.${20 + i}`)));
     for (const r of results) expect([200, 503]).toContain(r.status);

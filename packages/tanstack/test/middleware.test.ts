@@ -203,6 +203,21 @@ describe("middleware: retry policy (only with waitUntil)", () => {
     expect(results[0]).toMatchObject({ outcome: "delivered", attempts: 2 });
   });
 
+  it("returns the page before a Retry-After retry and reuses the identical payload", async () => {
+    await fx.close();
+    fx = await startResolver({ kind: "sequence", steps: [{ kind: "status", code: 503, headers: { "retry-after": "1" } }, { kind: "ok" }] });
+    const results: DeliveryResult[] = [];
+    const mw = createIdrServerMiddleware(opts({ onDeliveryResult: (r) => void results.push(r) }));
+    const { request, pending } = withWaitUntil(reqWithIp());
+    const page = html();
+    expect(await mw({ request, next: nextOf(page) })).toBe(page);
+    expect(results).toHaveLength(0);
+    await Promise.all(pending);
+    expect(fx.captured).toHaveLength(2);
+    expect(fx.captured[0]!.body).toBe(fx.captured[1]!.body);
+    expect(results[0]).toMatchObject({ outcome: "delivered", attempts: 2 });
+  });
+
   it.each([429, 502, 503, 504])("retries once on %i then drops", async (code) => {
     const { results, calls } = await run({ kind: "status", code });
     expect(calls).toHaveLength(2);

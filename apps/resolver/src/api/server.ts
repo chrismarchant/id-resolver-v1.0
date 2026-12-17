@@ -84,6 +84,7 @@ function errorBody(error: ErrorCode): ErrorResponse {
 }
 
 function sendError(reply: FastifyReply, error: ErrorCode): FastifyReply {
+  if (STATUS_BY_ERROR[error] === 503) reply.header("Retry-After", "1");
   return reply.code(STATUS_BY_ERROR[error]).send(errorBody(error));
 }
 
@@ -287,13 +288,27 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
         deadlineAtMs - now(),
       );
     } catch (err) {
-      if (err instanceof RunnerOverloadedError) return reject(reply, "overloaded");
-      if (err instanceof RunnerStoppedError) return sendError(reply, "not_ready");
+      if (err instanceof RunnerOverloadedError || err instanceof RunnerStoppedError) {
+        logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: "overload", count: 1 });
+        return reject(reply, err instanceof RunnerOverloadedError ? "overloaded" : "not_ready");
+      }
+      logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: "internal", count: 1 });
+      if (config.PERSIST_FAILURE_MODE === "retryable") return sendError(reply, "not_ready");
       logger.error("request_rejected", { route: ENTRANCES_ROUTE, error_code: "internal", http_status: 500 });
       return sendError(reply, "internal");
     }
 
     const response = toResponse(outcome);
+    const failure = outcome.reason === "database_error" ? "database"
+      : outcome.reason === "deadline_exceeded" ? "deadline"
+      : outcome.reason === "internal_error" ? "internal"
+      : response.status === "qualified" && !response.recorded ? "observation_unconfirmed"
+      : response.status === "pending" ? "pending"
+      : response.status === "unavailable" ? "unavailable" : null;
+    if (failure) {
+      logger.warn("persist_failed", { route: ENTRANCES_ROUTE, category: failure, count: 1 });
+      if (config.PERSIST_FAILURE_MODE === "retryable") return reject(reply, "not_ready", failure);
+    }
     logger.info("request_completed", {
       route: ENTRANCES_ROUTE,
       http_status: 200,

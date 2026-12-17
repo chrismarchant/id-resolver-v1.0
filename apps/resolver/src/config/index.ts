@@ -82,6 +82,7 @@ export const ConfigSchema = z.object({
 
   // Request handling (single-process runtime, CHR-70)
   REQUEST_DEADLINE_MS: intInRange(300, 15_000, 4_000),
+  PERSIST_FAILURE_MODE: z.enum(["legacy", "retryable"]).default("legacy"),
   /** Resolution jobs executing at once in this process; one more is refused with 503 overloaded. */
   MAX_CONCURRENT_JOBS: intInRange(1, 64, 8),
   /** The event-loop watchdog kills the process when the loop has been blocked longer than this. */

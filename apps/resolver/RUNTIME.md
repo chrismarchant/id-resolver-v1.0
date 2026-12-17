@@ -666,3 +666,11 @@ These are accepted by D1 and listed for the independent review (CHR-66):
   `recorded: false` means "not confirmed within the deadline", never "not
   recorded" (`docs/contracts/entrance.v1.md`); retrying the same
   `entrance_id` never adds a second observation.
+
+## Persistence acknowledgement and outage monitoring (Part E)
+
+`PERSIST_FAILURE_MODE=legacy` is the default; `retryable` changes failed/unconfirmed entrance processing to HTTP 503. Bot visits and browser events already return 503 on database exceptions, and duplicate writes keep their existing 200 recorded=false meaning. All API errors mapped to 503 carry `Retry-After: 1`. The structured `persist_failed` warning carries only route, category and count=1, in either mode. It records failed or unconfirmed attempts, not unique lost visits; pending and deadline cases may subsequently succeed. No database connection is required for this signal.
+
+Operational alert: aggregate `persist_failed` log counts by deployment, route and category in a five-minute window. Alert on database failures (suggested initial threshold: 3 attempts in five minutes) and sustained other failures separately. Keep warn or more verbose logging enabled and export/retain logs independently of PostgreSQL. This is monitoring guidance, not a provisioned alert. Check readiness independently.
+
+Commissioning: verify each website uses waitUntil or detached delivery, not the optional blocking fallback. Existing TanStack delivery retries at most once in waitUntil, reusing the payload, and drops long Retry-After delays. The first-party collector's 204 is local acceptance only. Enable retryable mode separately per installation after approval, observe failure counts and website delivery outcomes, roll back to legacy if necessary. No persistent retry queue or new identity data is introduced.
