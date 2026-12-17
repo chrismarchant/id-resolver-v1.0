@@ -92,6 +92,7 @@ FROM company_observations o
 JOIN company_scope_stats s
   ON s.installation_id = o.installation_id AND s.website_id = o.website_id AND s.company_id = o.company_id
 WHERE o.installation_id = $1::text AND o.website_id = $2::text AND o.company_id = $3::bigint
+  AND o.source IN ('cache', 'provider')
   AND ($4::timestamptz IS NULL OR (o.observed_at, o.id) < ($4::timestamptz, $5::bigint))
 ORDER BY o.observed_at DESC, o.id DESC
 LIMIT $6::integer`;
@@ -108,6 +109,7 @@ WITH in_range AS (
   SELECT company_id, count(*)::bigint AS n
   FROM company_observations
   WHERE installation_id = $1::text AND website_id = $2::text
+    AND source IN ('cache', 'provider')
     AND observed_at >= $3::timestamptz AND observed_at < $4::timestamptz
   GROUP BY company_id)
 SELECT coalesce(sum(r.n), 0)::bigint AS observations,
