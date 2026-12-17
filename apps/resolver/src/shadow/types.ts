@@ -172,6 +172,12 @@ export const SHADOW_METRICS = [
   "enrich_agrees",
   "enrich_disagrees",
   // Counted by the runner (src/shadow/runner.ts), not by compare.
+  "prefilter_eligible",
+  "prefilter_skipped",
+  "prefilter_audit_selected",
+  "prefilter_audit_called",
+  "prefilter_audit_business",
+  "veto_enrich_business",
   "dropped_overload",
   "dropped_duplicate",
 ] as const;
@@ -188,9 +194,17 @@ export interface ShadowScope {
 }
 
 /** Handed back by observe(); the pipeline reports Enrich's result through it exactly once. */
+export interface PrefilterAudit {
+  selected: boolean;
+  called: boolean;
+  skipped: boolean;
+}
+
 export interface ShadowHandle {
+  /** Resolves when both API verdicts are available; caller bounds the wait. */
+  eligibility?: Promise<boolean>;
   /** Idempotent and synchronous; never throws. */
-  complete(summary: EnrichSummary): void;
+  complete(summary: EnrichSummary, audit?: PrefilterAudit): void;
 }
 
 export interface ShadowObserveContext {
