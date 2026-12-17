@@ -13,7 +13,7 @@ import { parseCaCert, parseTlsPins, SSL_MODES, type DbTlsConfig } from "../db/tl
 import { DEFAULT_RUNTIME_ROLE, RUNTIME_PASSWORD_PATTERN, RUNTIME_ROLE_PATTERN } from "../db/runtime-role.js";
 import { HOSTING_RANGES_MODES } from "../ip/hosting-ranges.js";
 
-export const SHADOW_SOURCES_MODES = ["off", "on"] as const;
+export const SHADOW_SOURCES_MODES = ["off", "on", "enforce"] as const;
 
 const intInRange = (min: number, max: number, def: number) =>
   z.coerce.number().int().min(min).max(max).default(def);
@@ -164,6 +164,8 @@ export const ConfigSchema = z.object({
    * configured sources below and daily aggregate counts are stored; resolution outcomes never change.
    */
   SHADOW_SOURCES_MODE: z.enum(SHADOW_SOURCES_MODES).default("off"),
+  PREFILTER_VETO_RULE: z.enum(["any", "both"]).default("any"),
+  PREFILTER_AUDIT_RATE: z.coerce.number().min(0).max(1).default(0),
   /** Secret. ipapi.is key; unset (empty) = the source is not used. At least 8 characters when set. */
   IPAPI_IS_API_KEY: z.string().max(512).default(""),
   /** Secret. IPLocate key; unset (empty) = the source is not used. At least 8 characters when set. */
@@ -270,7 +272,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 export interface ShadowSourcesState {
-  mode: "on" | "off";
+  mode: "on" | "off" | "enforce";
   ipapi: "active" | "no_key" | "off";
   iplocate: "active" | "no_key" | "off";
   ipnetdb: "enabled" | "disabled" | "off";
@@ -278,9 +280,9 @@ export interface ShadowSourcesState {
 
 /** Which extra sources the comparison uses (names and states only, never a key). */
 export function shadowSourcesState(cfg: Config): ShadowSourcesState {
-  if (cfg.SHADOW_SOURCES_MODE !== "on") return { mode: "off", ipapi: "off", iplocate: "off", ipnetdb: "off" };
+  if (cfg.SHADOW_SOURCES_MODE === "off") return { mode: "off", ipapi: "off", iplocate: "off", ipnetdb: "off" };
   const key = (v: string) => (v.length >= SHADOW_KEY_MIN_LENGTH ? "active" : "no_key");
-  return { mode: "on", ipapi: key(cfg.IPAPI_IS_API_KEY), iplocate: key(cfg.IPLOCATE_API_KEY), ipnetdb: cfg.IPNETDB_ENABLED ? "enabled" : "disabled" };
+  return { mode: cfg.SHADOW_SOURCES_MODE, ipapi: key(cfg.IPAPI_IS_API_KEY), iplocate: key(cfg.IPLOCATE_API_KEY), ipnetdb: cfg.IPNETDB_ENABLED ? "enabled" : "disabled" };
 }
 
 /** The variables the database TLS policy reads (shared by the service, migrate and the ops commands). */
