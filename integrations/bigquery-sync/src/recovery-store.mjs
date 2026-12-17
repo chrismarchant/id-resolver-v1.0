@@ -35,6 +35,14 @@ export function createRecoveryStore(cfg, accessToken, { fetch = globalThis.fetch
     return (body.rows ?? []).map(row => row.f.map(field => field.v));
   }
   return {
+    async freshness(table, at) {
+      const column = table === cfg.botVisitsTable ? "observed_at" : "occurred_at";
+      const rows = await query("SELECT TIMESTAMP_DIFF(@at, MAX(" + column + "), SECOND) FROM " + tableName(table), [param("at", "TIMESTAMP", at.toISOString())]);
+      if (rows.length !== 1 || rows[0].length !== 1) throw new BigQueryError("invalid freshness result");
+      const ageSeconds = rows[0][0] === null ? null : Number(rows[0][0]);
+      if (ageSeconds !== null && !Number.isSafeInteger(ageSeconds)) throw new BigQueryError("invalid freshness age");
+      return { ageSeconds, stale: ageSeconds === null || ageSeconds > 26 * 3600 };
+    },
     async list(table, bootstrap) {
       if (!validDay(bootstrap)) throw new BigQueryError("invalid bootstrap day");
       const rows = await query("SELECT CAST(day AS STRING), status FROM " + state + " WHERE website_id=@website AND table_name=@table AND day>@bootstrap ORDER BY day", [...scope(table), param("bootstrap", "DATE", bootstrap)]);
@@ -49,7 +57,8 @@ export function createRecoveryStore(cfg, accessToken, { fetch = globalThis.fetch
       if (!validDay(day)) throw new BigQueryError("invalid partition day");
       const column = table === cfg.botVisitsTable ? "observed_at" : "occurred_at";
       const rows = await query("SELECT COUNT(*) FROM " + tableName(table) + " WHERE DATE(" + column + ")=@day", [param("day","DATE",day)]);
-      const count = Number(rows[0]?.[0]);
+      if (rows.length !== 1 || rows[0].length !== 1 || rows[0][0] === null) throw new BigQueryError("invalid partition count result");
+      const count = Number(rows[0][0]);
       if (!Number.isSafeInteger(count) || count < 0) throw new BigQueryError("invalid partition count");
       return count;
     },
