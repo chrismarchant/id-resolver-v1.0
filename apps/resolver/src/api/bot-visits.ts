@@ -57,6 +57,7 @@ export function registerBotVisitRoute(app: FastifyInstance, deps: BotVisitRouteD
   let inFlight = 0;
 
   const reject = (reply: FastifyReply, error: ErrorCode, reason: RejectReason): FastifyReply => {
+    if (reason === "capacity" || reason === "database") logger.warn("persist_failed", { route: BOT_VISITS_ROUTE, category: reason, count: 1 });
     logger.warn("request_rejected", { route: BOT_VISITS_ROUTE, error_code: error, http_status: statusOf(error), reason });
     return sendError(reply, error);
   };
