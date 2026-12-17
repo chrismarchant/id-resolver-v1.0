@@ -78,6 +78,31 @@ describe("cache repository", () => {
     expect(read).toEqual(again.row);
   });
 
+  it.each(["on", "off", "different_rule"] as const)("prefilter cache rollback: %s invalidates an unexpired exclusion", async (mode) => {
+    const key = testKey("prefilter");
+    const r = await acquire(db, key);
+    expect(await db.cache.commit(key, r.token, outcome({
+      status: "excluded", exclusionReason: "prefilter_vetoed", prefilterVetoRule: "any",
+    }))).toBe("committed");
+    expect(await db.cache.readFresh(key, "any")).toMatchObject({
+      status: "excluded", exclusionReason: "prefilter_vetoed", prefilterVetoRule: "any",
+    });
+    expect((await db.cache.reserve(key, { leaseMs: LEASE, prefilterVetoRule: "any" })).kind).toBe("fresh");
+    const rule = mode === "different_rule" ? "both" as const : undefined;
+    expect(await db.cache.readFresh(key, rule)).toBeNull();
+    const attempts = await Promise.all(Array.from({ length: 10 }, () => db.cache.reserve(key, {
+      leaseMs: LEASE, ...(rule ? { prefilterVetoRule: rule } : {}),
+    })));
+    const winner = attempts.find((a) => a.kind === "acquired");
+    expect(attempts.filter((a) => a.kind === "acquired")).toHaveLength(1);
+    expect(attempts.filter((a) => a.kind === "pending")).toHaveLength(9);
+    if (winner?.kind !== "acquired") throw new Error("missing reservation");
+    expect(await db.cache.commit(key, winner.token, outcome())).toBe("committed");
+    expect(await db.cache.readFresh(key)).toMatchObject({ status: "no_match" });
+    const row = await db.pool.query("SELECT exclusion_reason, prefilter_veto_rule FROM ip_resolution_cache");
+    expect(row.rows[0]).toEqual({ exclusion_reason: null, prefilter_veto_rule: null });
+  });
+
   it("expired row (by database time) is acquired again and attempts increments", async () => {
     const key = testKey("a");
     const r1 = await acquire(db, key);
