@@ -34,7 +34,7 @@ removed because it returns company data to the website.
 | Field | Meaning |
 |---|---|
 | `status` | one of `qualified, no_match, excluded, unknown, pending, ineligible, disabled, uncertain, unavailable` (unchanged from V0.1) |
-| `source` | `cache \| provider \| none` |
+| `source` | `cache \| provider \| none \| prefilter` |
 | `recorded` | `true` only when a company observation was durably recorded for this `entrance_id` (qualified outcomes only, including cache hits). See **Clarification (CHR-66 F4)** below: `false` does not mean "not stored". |
 
 **The response never contains company identity, a company id, an IP, a
