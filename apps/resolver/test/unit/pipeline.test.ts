@@ -1165,3 +1165,44 @@ describe("runJob: watch-only source comparison (SHADOW_SOURCES_MODE)", () => {
     if (mode.throwOnComplete) expect(s.completions).toHaveLength(1);
   });
 });
+
+describe("runJob: waterfall prefilter", () => {
+  const policy = (rate: number): PipelineConfig => makeConfig({ policy: { shadow_sources_mode: "enforce", prefilter_veto_rule: "any", prefilter_audit_rate: rate } });
+  function observer(eligibility: Promise<boolean>) {
+    const completions: Array<{ summary: EnrichSummary; audit: import("../../src/shadow/types.js").PrefilterAudit | undefined }> = [];
+    const shadow: ShadowObserver = { observe: () => ({ eligibility, complete: (summary, audit) => { completions.push({ summary, audit }); } }) };
+    return { shadow, completions };
+  }
+  it("excludes without a paid reservation or provider request and commits the rule-bound result", async () => {
+    const t = setup();
+    const s = observer(Promise.resolve(true));
+    const o = await runJob({ ...t.deps, shadow: s.shadow }, policy(0), job());
+    expect(o).toEqual({ status: "excluded", reason: "prefilter_vetoed", source: "prefilter" });
+    expect(t.mock.calls).toBe(0);
+    expect((await t.snapshot()).provider_attempts).toBe(0);
+    expect(t.repos.cache.inspect(keyFor(t.config))?.status).toBe("excluded");
+    expect(s.completions[0]?.audit).toEqual({ selected: false, called: false, skipped: true });
+    expect((await t.snapshot()).outcome_excluded).toBe(1);
+  });
+  it("retains an audited Enrich qualification", async () => {
+    const t = setup({ [IP]: { outcome: resolved("example.com", "COM") } });
+    const s = observer(Promise.resolve(true));
+    expect((await runJob({ ...t.deps, shadow: s.shadow }, policy(1), job())).status).toBe("qualified");
+    expect(t.mock.calls).toBe(1);
+    expect(s.completions[0]?.audit).toEqual({ selected: true, called: true, skipped: false });
+  });
+  it("does not report a cap-blocked audit as dispatched", async () => {
+    const t = setup();
+    t.repos.usage.reserveProviderAttempt = async () => "resolved_cap_exhausted";
+    const s = observer(Promise.resolve(true));
+    expect((await runJob({ ...t.deps, shadow: s.shadow }, policy(1), job())).status).toBe("disabled");
+    expect(t.mock.calls).toBe(0);
+    expect(s.completions[0]?.audit).toEqual({ selected: true, called: false, skipped: false });
+  });
+  it.each(["negative", "timeout"] as const)("fails open on %s eligibility", async (kind) => {
+    const t = setup({ [IP]: { outcome: resolved("example.com", "COM") } });
+    const s = observer(kind === "negative" ? Promise.resolve(false) : new Promise<boolean>(() => {}));
+    expect((await runJob({ ...t.deps, shadow: s.shadow }, policy(0), job())).status).toBe("qualified");
+    expect(t.mock.calls).toBe(1);
+  });
+});
