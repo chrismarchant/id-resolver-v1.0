@@ -8,6 +8,7 @@ import { EVENTS_SCHEMA, readEvents, toEventRowsByDay } from "./events.mjs";
 import { readConfig } from "./config.mjs";
 import { readFeed } from "./feed.mjs";
 import { toRows } from "./rows.mjs";
+import { readSourceShadow, SOURCE_SHADOW_SCHEMA } from "./source-shadow.mjs";
 
 /**
  * One run: company visits first (the reporting feed into BQ_TABLE), then the
@@ -28,8 +29,10 @@ export async function run({
   let cfg;
   let accessToken;
   let rows;
+  let shadowPromise;
   try {
     cfg = readConfig(env);
+    if (cfg.sourceShadowMode === "on") shadowPromise = syncSourceShadow({cfg,fetch,now,log,bigQueryOptions});
     const items = await readFeed(cfg, { fetch });
     const mapped = toRows(items, now().toISOString());
     rows = mapped.rows;
@@ -48,6 +51,7 @@ export async function run({
     });
   } catch (e) {
     log(failure("idr_bigquery_sync", e, cfg?.token ?? env.IDR_REPORTING_TOKEN, started));
+    if (shadowPromise) await shadowPromise;
     return { ok: false };
   }
 
@@ -70,7 +74,8 @@ export async function run({
     toRowsByDay: toEventRowsByDay,
     notDeployed: "events_route_not_deployed",
   });
-  return { ok: activity.ok && bots.ok && events.ok, rows: rows.length, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
+  const shadow = shadowPromise ? await shadowPromise : null;
+  return { ok: activity.ok && bots.ok && events.ok && (shadow?.ok ?? true), rows: rows.length, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows, ...(shadow ? {source_shadow_rows:shadow.rows} : {}) };
 }
 
 /**
@@ -106,6 +111,23 @@ async function syncDailyTable({ cfg, accessToken, fetch, now, log, bigQueryOptio
   } catch (e) {
     log(failure(event, e, cfg.token, started));
     return { ok: false, rows: null };
+  }
+}
+
+/** Export the entire configured aggregate history only after every range validates. */
+async function syncSourceShadow({cfg,fetch,now,log,bigQueryOptions}) {
+  const started=Date.now();
+  try {
+    const rows=await readSourceShadow(cfg,{fetch,now});
+    // Never truncate history merely because the endpoint has returned no counters.
+    if (!rows.length) throw new Error("source shadow history is empty; verify installation and start date");
+    const token=await metadataAccessToken({fetch});
+    const jobId=await replaceTable(cfg,rows,token,{fetch,...bigQueryOptions,table:cfg.sourceShadowTable,schema:SOURCE_SHADOW_SCHEMA});
+    log({severity:"INFO",event:"idr_bigquery_source_shadow_sync",outcome:"ok",rows:rows.length,table:cfg.sourceShadowTable,job_id:jobId,duration_ms:Date.now()-started});
+    return {ok:true,rows:rows.length};
+  } catch(e) {
+    log(failure("idr_bigquery_source_shadow_sync",e,cfg.token,started));
+    return {ok:false,rows:null};
   }
 }
 
