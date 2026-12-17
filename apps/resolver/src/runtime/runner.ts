@@ -112,13 +112,16 @@ export function buildPipelineConfig(config: Config): PipelineConfig {
       network_owner_guard: config.NETWORK_OWNER_GUARD,
       allow_documentation_ranges: config.ALLOW_DOCUMENTATION_RANGES,
       hosting_ranges_mode: config.HOSTING_RANGES_MODE,
+      shadow_sources_mode: config.SHADOW_SOURCES_MODE,
+      prefilter_veto_rule: config.PREFILTER_VETO_RULE,
+      prefilter_audit_rate: config.PREFILTER_AUDIT_RATE,
     },
   };
 }
 
 // ---- outcome allowlist -------------------------------------------------------
 
-const SOURCES: readonly ResolutionSource[] = ["cache", "provider", "none"];
+const SOURCES: readonly ResolutionSource[] = ["cache", "provider", "none", "prefilter"];
 
 /** Activity is optional and only meaningful on qualified outcomes; any malformed shape invalidates the outcome. */
 function sanitiseActivity(value: unknown): ObservationActivity | null | undefined {
