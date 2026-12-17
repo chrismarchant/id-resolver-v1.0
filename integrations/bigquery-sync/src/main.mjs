@@ -37,7 +37,8 @@ export async function run({
     log(failure("idr_bigquery_sync", e, env.IDR_REPORTING_TOKEN, started));
     return { ok: false };
   }
-  try {
+  const companyStep = async () => {
+    try {
     const items = await readFeed(cfg, { fetch });
     const mapped = toRows(items, now().toISOString());
     rows = mapped.rows;
@@ -56,13 +57,13 @@ export async function run({
     });
   } catch (e) {
     log(failure("idr_bigquery_sync", e, cfg?.token ?? env.IDR_REPORTING_TOKEN, started));
-    if (cfg.recoveryMode !== "checkpoint") return { ok: false };
     rows = null;
   }
 
-  const activity = await syncActivity({ cfg, accessToken, fetch, now, log, bigQueryOptions });
+  };
+  const activityStep = () => syncActivity({ cfg, accessToken, fetch, now, log, bigQueryOptions });
   const daily = cfg.recoveryMode === "checkpoint" ? syncRecoveredTable : syncDailyTable;
-  const bots = await daily({
+  const botStep = () => daily({
     cfg, accessToken, fetch, now, log, bigQueryOptions,
     event: "idr_bigquery_bot_visits_sync",
     table: cfg.botVisitsTable,
@@ -72,7 +73,7 @@ export async function run({
     toRowsByDay: toBotVisitRowsByDay,
     notDeployed: "bot_visits_route_not_deployed",
   });
-  const events = await daily({
+  const eventStep = () => daily({
     cfg, accessToken, fetch, now, log, bigQueryOptions,
     event: "idr_bigquery_events_sync",
     table: cfg.eventsTable,
@@ -82,6 +83,17 @@ export async function run({
     toRowsByDay: toEventRowsByDay,
     notDeployed: "events_route_not_deployed",
   });
+
+  let activity, bots, events;
+  if (cfg.recoveryMode === "checkpoint") {
+    [, activity, bots, events] = await Promise.all([companyStep(), activityStep(), botStep(), eventStep()]);
+  } else {
+    await companyStep();
+    if (rows === null) return { ok: false };
+    activity = await activityStep();
+    bots = await botStep();
+    events = await eventStep();
+  }
   const ok = rows !== null && activity.ok && bots.ok && events.ok;
   if (cfg.recoveryMode === "checkpoint") log({ severity: ok ? "INFO" : "ERROR", event: "idr_bigquery_run_summary", outcome: ok ? "ok" : "failed", company_rows: rows?.length ?? null, activity_rows: activity.rows, bot_days: bots.results ?? [], event_days: events.results ?? [], bot_remaining: bots.remaining ?? null, event_remaining: events.remaining ?? null });
   return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
