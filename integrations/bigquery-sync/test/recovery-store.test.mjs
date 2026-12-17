@@ -5,7 +5,7 @@ import { readConfig } from "../src/config.mjs";
 import { ENV, json, recordingFetch } from "./helpers.mjs";
 
 function fixture(results) {
-  const cfg=readConfig(ENV);
+  const cfg={...readConfig(ENV),installationId:"test-installation"};
   const queries=[];
   const fetch=recordingFetch(({url,init})=>{
     if(url.endsWith("/jobs")) { queries.push(JSON.parse(init.body).configuration.query); return json(200,{}); }
@@ -22,6 +22,7 @@ test("checkpoint adapter binds scope and validates stored days",async()=>{
   assert.deepEqual(await f.store.list("bot_visits","2026-12-11"),[{day:"2026-12-12",status:"loaded"},{day:"2026-12-13",status:"empty_confirmed"}]);
   const q=f.queries[0];
   assert.equal(q.parameterMode,"NAMED");
+  assert.equal(q.queryParameters.find(p=>p.name==="installation").parameterValue.value,"test-installation");
   assert.equal(q.queryParameters.find(p=>p.name==="table").parameterValue.value,"bot_visits");
   assert.equal(q.queryParameters.find(p=>p.name==="bootstrap").parameterValue.value,"2026-12-11");
   await assert.rejects(f.store.list("unsafe;table","2026-12-11"),/invalid recovery table/);
