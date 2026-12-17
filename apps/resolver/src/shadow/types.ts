@@ -85,7 +85,7 @@ export type IpnetdbResult =
   | { verdict: "not_found" | "bogon" | "unavailable" | "disabled" };
 
 /** Why the pipeline did not call Enrich for an observed address (`unknown`: no answer from the pipeline within 30 s). */
-export const ENRICH_NOT_CALLED_REASONS = ["provider_disabled", "kill_switch", "cap_exhausted", "deadline_exceeded", "database_error", "internal_error", "unknown"] as const;
+export const ENRICH_NOT_CALLED_REASONS = ["provider_disabled", "kill_switch", "cap_exhausted", "deadline_exceeded", "database_error", "internal_error", "unknown", "prefilter_vetoed"] as const;
 export type EnrichNotCalledReason = (typeof ENRICH_NOT_CALLED_REASONS)[number];
 
 /** What the existing Enrich lookup did for the observed address, handed over by the pipeline. In memory only. */
