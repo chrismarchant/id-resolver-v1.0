@@ -217,7 +217,7 @@ fingerprint, company name or domain from these sources is stored or logged.
   exclusions are not. Each address is measured once per UTC day (an in-memory
   set of fingerprints, cleared at midnight UTC, at most 50,000 entries; when
   full it stops adding rather than grow).
-* **Never in the way.** `observe()` is synchronous, cannot throw into the job
+* **Bounded work.** `observe()` is synchronous, cannot throw into the job
   and only records the address in memory: no file read, database query or
   request starts on the job's stack (the queue is worked from the next
   macrotask, and IPNetDB is read with asynchronous positional reads). At most
@@ -226,7 +226,7 @@ fingerprint, company name or domain from these sources is stored or logged.
   for Enrich's result or the counter write); beyond that an address is dropped
   and counted. Each source is bounded by `SHADOW_TIMEOUT_MS`, reads at most
   64 KiB and never follows a redirect. The counters use at most two database
-  connections, added to the pool when the mode is on, and their failures are
+  connections, added to the pool when the mode is on or enforce, and their failures are
   logged as `shadow_write_failed`, never as the resolution path's `db_error`.
   On shutdown queued comparisons get what is left of `SHUTDOWN_GRACE_MS` after
   the jobs; the rest is abandoned.
@@ -256,10 +256,49 @@ fingerprint, company name or domain from these sources is stored or logged.
   backing off exponentially (up to daily) while it keeps failing. Each process
   downloads its own copy at start (the directory is not reused across
   restarts).
-* **Logs.** `shadow_sources{mode, ipapi, iplocate, ipnetdb}` at startup
+* **Logs.** `shadow_sources{mode, veto_rule, ipapi, iplocate, ipnetdb}` at startup
   (`active`/`no_key`, `enabled`/`disabled`), `ipnetdb_loaded{date, bytes}`,
   `ipnetdb_refresh_failed{category}`, `shadow_write_failed{category}` and, at
   debug, `shadow_observed` with the verdict categories only.
+
+### Waterfall pre-filter
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `SHADOW_SOURCES_MODE` | off, on (measurement), enforce | off |
+| `PREFILTER_VETO_RULE` | any, both | any |
+| `PREFILTER_AUDIT_RATE` | fraction from 0 to 1 | 0 |
+
+Enforcement waits at most one second for API eligibility, subject to the
+remaining job and cache lease budgets, before reserving a paid provider
+attempt. Business claims (including business_no_domain) win over vetoes.
+Any enabled API failure fails open; disabled APIs do not vote. IPNetDB
+never vetoes. See source-shadow.v1 for the full eligibility predicate.
+Selected audits use the normal provider controls and caps. Unselected
+eligible lookups are excluded and cached using TTL_EXCLUDED_S, with reason
+prefilter_vetoed and the active veto rule (migration 0016).
+
+**Rollout (each stage requires owner approval):**
+
+1. Measure both deployments in on mode for at least 14 days and until at
+   least 20 Enrich business qualifications are measured across both.
+   Check each deployment independently as well as the combined figures.
+2. Enforce only when veto_enrich_business is at most one or at most 5%
+   of measured Enrich qualifications; otherwise measure the both rule
+   first. Start with SalesCrusader and a 0.1 audit rate; McMillan follows
+   one week later, subject to review.
+3. Reduce the audit rate to 0.02 only after further review.
+
+Historical waterfall_vetoed is not proof of safety: retrospective
+conflicts can contain Enrich qualifications. Monitor eligible, skipped,
+selected, called and qualified audit counters; compare qualifications
+and provider calls against the measurement period.
+
+**Rollback:** set SHADOW_SOURCES_MODE back to on (or off). Cached
+pre-filter exclusions are immediately treated as misses when enforcement
+is off or the veto rule changes; normal resolution overwrites the entry.
+Existing non-prefilter cache entries are unaffected. This is configuration
+rollback on the new build, not a downgrade to older code.
 
 ## Database TLS
 
