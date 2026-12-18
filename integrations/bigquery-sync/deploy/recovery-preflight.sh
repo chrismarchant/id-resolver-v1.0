@@ -16,7 +16,10 @@ bq query --project_id="$PROJECT" --location="$BQ_LOCATION" --nouse_legacy_sql --
 CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.sync_daily_state\` (
 installation_id STRING NOT NULL, website_id STRING NOT NULL, table_name STRING NOT NULL,
 day DATE NOT NULL, status STRING NOT NULL, row_count INT64, updated_at TIMESTAMP NOT NULL)
-CLUSTER BY installation_id, website_id, table_name;"
+CLUSTER BY installation_id, website_id, table_name;
+CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.source_shadow_daily\` (
+ day DATE NOT NULL, metric STRING NOT NULL, count INT64 NOT NULL, synced_at TIMESTAMP NOT NULL)
+ PARTITION BY day CLUSTER BY metric;"
 # A new bucket must have no lifecycle deletion, retention policy or versioning
 # that interferes with lock release. Reusing an existing bucket requires review.
 if ! gcloud storage buckets describe "gs://$LOCK_BUCKET" --project="$PROJECT" >/dev/null 2>&1; then
