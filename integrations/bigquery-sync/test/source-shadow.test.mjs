@@ -30,6 +30,7 @@ for(const [label,mutate] of [
   ["range mismatch",b=>({...b,to:"2026-01-01"})],
   ["duplicate day",b=>({...b,days:[...b.days,...b.days]})],
   ["negative count",b=>({...b,days:[{date:b.from,metrics:{observed:-1}}]})],
+  ["unknown well-formed metric",b=>({...b,days:[{date:b.from,metrics:{unknown_metric:1}}]})],
   ["unexpected metric syntax",b=>({...b,days:[{date:b.from,metrics:{"private field":1}}]})],
 ]){
   test("rejects "+label,async()=>{await assert.rejects(readSourceShadow(cfg,{fetch:fixture(mutate),now}));});
