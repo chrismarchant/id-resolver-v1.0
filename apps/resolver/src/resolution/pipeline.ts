@@ -341,7 +341,7 @@ export async function runJob(
       const handle = shadowHandle;
       shadowHandle = null;
       try {
-        handle.complete(enrichSummary ?? { kind: "not_called", reason: "internal_error" }, { selected: auditSelected, called: dispatched, skipped: prefilterSkipped });
+        handle.complete(enrichSummary ?? { kind: "not_called", reason: "internal_error" }, { selected: auditSelected, called: dispatched, skipped: prefilterSkipped, candidateAllowed: o.status !== "qualified" && o.status !== "pending" && o.reason !== "kill_switch" && o.reason !== "database_error" && o.reason !== "internal_error" && o.reason !== "deadline_exceeded" });
       } catch {
         // A comparison failure never changes the job.
       }
@@ -483,7 +483,7 @@ export async function runJob(
     //     so the measurement does not depend on Enrich being enabled. Synchronous; never changes the job.
     if (deps.shadow) {
       try {
-        shadowHandle = deps.shadow.observe(ip.canonical, fingerprint, { hostingRangeMatched: hostingRange !== null });
+        shadowHandle = deps.shadow.observe(ip.canonical, fingerprint, { hostingRangeMatched: hostingRange !== null, observation: { ref: job.observation_ref, observedAt: new Date(started), context: job.context } });
       } catch {
         shadowHandle = null;
       }
