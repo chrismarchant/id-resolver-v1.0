@@ -18,6 +18,30 @@ export const SCHEMA = [
   { name: "synced_at", type: "TIMESTAMP", mode: "REQUIRED", description: "When this sync run wrote the row (UTC)" },
 ];
 
+export function trackedJobFetch(fetch, pending) {
+  return async (url, init = {}) => {
+    const u = new URL(url);
+    if (!["bigquery.googleapis.com"].includes(u.hostname)) return fetch(url, init);
+    const method = init.method ?? "GET";
+    let id;
+    if (method === "POST" && /\/jobs$/.test(u.pathname)) {
+      const body = String(init.body);
+      const metadata = u.searchParams.has("uploadType") ? JSON.parse(body.split("\r\n\r\n")[1].split("\r\n")[0]) : JSON.parse(body);
+      id = metadata.jobReference.jobId;
+      if (typeof id !== "string" || !id) throw new BigQueryError("missing submitted job identity");
+      pending.add(id);
+    }
+    const response = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(15000) });
+    // Explicit rejection, not an ambiguous server error or duplicate job ID.
+    if (id && [400,401,403,404,413,422,429].includes(response.status)) pending.delete(id);
+    if (method === "GET" && /\/jobs\/[^/]+$/.test(u.pathname) && response.ok) {
+      const job = await response.clone().json().catch(() => null);
+      if (job?.status?.state === "DONE") pending.delete(decodeURIComponent(u.pathname.split("/").pop()));
+    }
+    return response;
+  };
+}
+
 export class BigQueryError extends Error {
   name = "BigQueryError";
 }

@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.${BQ_ACTIVITY_TABLE}\` (
   cache_hits INT64 NOT NULL, provider_lookups INT64 NOT NULL, domains_found INT64 NOT NULL,
   charged_lookups INT64 NOT NULL, company_visits INT64 NOT NULL, company_first_visits INT64 NOT NULL,
   company_returning_visits INT64 NOT NULL, synced_at TIMESTAMP NOT NULL);
+-- Additive recovery state: unused unless checkpoint mode is explicitly enabled.
+CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.sync_daily_state\` (
+  installation_id STRING NOT NULL, website_id STRING NOT NULL, table_name STRING NOT NULL, day DATE NOT NULL,
+  status STRING NOT NULL, row_count INT64, updated_at TIMESTAMP NOT NULL)
+CLUSTER BY installation_id, website_id, table_name;
 -- Bot and crawler visits: one row per request, loaded once a day per day partition (kept beyond the resolver's retention).
 CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.${BQ_BOT_VISITS_TABLE}\` (
   observed_at TIMESTAMP NOT NULL, page_key STRING NOT NULL, bot_name STRING NOT NULL,

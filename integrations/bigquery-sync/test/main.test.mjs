@@ -106,3 +106,34 @@ test("a failed visit sync stops the run before the counts", async () => {
   assert.equal(logs.length, 1);
   assert.ok(!fetch.calls.some((c) => c.url.includes("/v1/reporting/activity")));
 });
+
+
+test("checkpoint mode attempts independent steps after observations fail", async () => {
+  const logs = [];
+  const jobs = new Map();
+  const fetch = recordingFetch(({url,init}) => {
+    if (url === METADATA_TOKEN_URL) return json(200,{access_token:"ya29.x"});
+    if (url.startsWith("https://storage.googleapis.com/upload/")) return json(200,{generation:"123"});
+    if (url.startsWith("https://storage.googleapis.com/storage/") && init.method==="DELETE") return new Response(null,{status:204});
+    if (url.includes("/v1/reporting/observations")) return json(500,{});
+    if (url.includes("/v1/reporting/activity")) return json(200,activityBody([activityItem("2026-11-05")]));
+    if (url.endsWith("/jobs")) { const body=JSON.parse(init.body); jobs.set(body.jobReference.jobId,body.configuration.query?.query); return json(200,{}); }
+    if (url.includes("uploadType=multipart")) return json(200,{});
+    if (url.includes("/queries/")) { const id=url.split("/queries/")[1].split("?")[0]; return json(200,{jobComplete:true,rows:jobs.get(id)?.includes("CAST(day AS STRING)")?[]:[{f:[{v:"0"}]}]}); }
+    if (url.includes("/jobs/")) return json(200,{status:{state:"DONE"}});
+    throw Error("unexpected test request");
+  });
+  // The bootstrap is yesterday; list returns no pending checkpoints, so no daily
+  // partition writes are needed. Both daily state queries must still run.
+  const env = {...ENV,BQ_SYNC_RECOVERY_MODE:"checkpoint",BQ_BOT_BOOTSTRAP_DAY:"2026-11-05",BQ_EVENTS_BOOTSTRAP_DAY:"2026-11-05",BQ_SYNC_LOCK_BUCKET:"test-lock-bucket",IDR_INSTALLATION_ID:"test-installation",IDR_RETENTION_DAYS:"30"};
+  const result = await run({env,fetch,log:e=>logs.push(e),now:()=>new Date("2026-11-06T10:00:00Z"),bigQueryOptions:fast});
+  assert.equal(result.ok,false);
+  assert.equal(result.activity_rows,1);
+  assert.equal(result.bot_visit_rows,0);
+  assert.equal(result.event_rows,0);
+  assert.ok(fetch.calls.some(c=>c.init.method==="DELETE" && c.url.startsWith("https://storage.googleapis.com/storage/")));
+  assert.ok(fetch.calls.some(c=>c.url.includes("/v1/reporting/activity")));
+  const queries = fetch.calls.filter(c=>c.url.endsWith("/jobs")).map(c=>JSON.parse(c.init.body).configuration.query).filter(Boolean);
+  for (const table of ["bot_visits","browser_events"]) assert.ok(queries.some(q=>q.queryParameters?.some(p=>p.name==="table" && p.parameterValue.value===table)));
+  assert.ok(logs.some(e=>e.event==="idr_bigquery_run_summary" && e.outcome==="failed"));
+});

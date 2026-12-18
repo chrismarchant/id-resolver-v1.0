@@ -44,6 +44,8 @@ export function completeDays(now, days) {
 export async function readDailyPages(cfg, { path, label, parsePage, from, to, fetch = globalThis.fetch, timeoutMs = 15_000, maxPages = 2_000 }) {
   const items = [];
   let cursor = null;
+  const cursors = new Set();
+  let installation = null;
   for (let page = 0; page < maxPages; page += 1) {
     const url = new URL(`${cfg.reportingUrl}${path}`);
     url.searchParams.set("from", from);
@@ -62,7 +64,7 @@ export async function readDailyPages(cfg, { path, label, parsePage, from, to, fe
       throw new FeedError(`reporting ${label} request failed: ${e?.name ?? "error"}`);
     }
     if (res.status === 404 && page === 0) return null;
-    if (!res.ok) throw new FeedError(`reporting ${label} answered HTTP ${res.status}`, res.status);
+    if (cfg.recoveryMode === "checkpoint" ? res.status !== 200 : !res.ok) throw new FeedError(`reporting ${label} answered HTTP ${res.status}`, res.status);
     let body;
     try {
       body = await res.json();
@@ -71,10 +73,17 @@ export async function readDailyPages(cfg, { path, label, parsePage, from, to, fe
     }
     if (!isObject(body) || body.version !== "1") throw new FeedError(`${label} response has an unexpected version`);
     if (!isObject(body.scope) || body.scope.website_id !== cfg.websiteId) throw new FeedError(`${label} response is for a different website`);
+    if (cfg.recoveryMode === "checkpoint") {
+      if (typeof body.scope.installation_id !== "string" || !body.scope.installation_id) throw new FeedError(`${label} response has no installation`);
+      if (installation === null) installation = body.scope.installation_id;
+      if (installation !== body.scope.installation_id || cfg.installationId !== installation) throw new FeedError(`${label} response is for a different installation`);
+    }
     if (!Array.isArray(body.items)) throw new FeedError(`${label} response has no items array`);
     if (body.next_cursor !== null && (typeof body.next_cursor !== "string" || !CURSOR_RE.test(body.next_cursor))) throw new FeedError(`${label} response has an invalid next_cursor`);
     items.push(...parsePage(body, { from, to }));
     if (body.next_cursor === null) return items;
+    if (cfg.recoveryMode === "checkpoint" && cursors.has(body.next_cursor)) throw new FeedError(`${label} repeated a cursor`);
+    cursors.add(body.next_cursor);
     cursor = body.next_cursor;
   }
   throw new FeedError(`reporting ${label} did not finish within ${maxPages} pages`);
