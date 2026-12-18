@@ -144,6 +144,7 @@ async function main(): Promise<void> {
       provider: createProvider(pipelineConfig.provider),
       ...(hostingRanges ? { hostingRanges } : {}),
       ...(shadow ? { shadow } : {}),
+      ...(config.WATERFALL_CANDIDATES_MODE === "record" ? { recordWaterfallCandidates: true } : {}),
     },
     logger,
     capacity: config.MAX_CONCURRENT_JOBS,
