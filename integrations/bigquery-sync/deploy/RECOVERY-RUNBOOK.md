@@ -59,3 +59,7 @@ Pause scheduler, confirm all executions have terminated, reconcile any BigQuery 
 ## Known limitations
 
 No independent source-count endpoint: complete successful pagination and destination count checks cannot prove completeness against upstream data loss. Actual BigQuery and Cloud Storage integration is not established by mocked tests. Late arrivals after a completed checkpoint are not automatically reloaded; the current contract assumes the 15-minute settling interval covers accepted late arrivals. A crash or ambiguous submission can require operator reconciliation. Bucket/IAM and monitoring provisioning, image deployment, activation and rollback all require explicit approval.
+
+## Future Part B candidate schema (separate approval)
+
+Before deploying a candidate-aware synchronisation image, even with candidate recording off, inspect the existing company-visits table and run `bash integrations/bigquery-sync/deploy/provision-candidate-schema.sh` with verified PROJECT, BQ_LOCATION, BQ_DATASET and BQ_TABLE. This is additive production provisioning, not read-only inspection. Verify the nullable STRING confidence field and unchanged confirmed row counts. Verify the table has no partitioning or clustering incompatible with whole-table replacement. Do not run the original setup script against production. A successful schema update does not authorise deployment or recording. Confirm all downstream consumers accept waterfall rows separately before activation. Preserve the added nullable column on rollback.
