@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {replaceTable} from "../src/bigquery.mjs";
 import {test} from "node:test";
-import {readSourceShadow, verifyShadowHistory, readPublishedShadow} from "../src/source-shadow.mjs";
+import {readSourceShadow, verifyShadowHistory, readPublishedShadow, SOURCE_SHADOW_SCHEMA} from "../src/source-shadow.mjs";
 import {readConfig} from "../src/config.mjs";
 import {ENV,json,recordingFetch} from "./helpers.mjs";
 const now=()=>new Date("2026-12-17T23:00:00Z");
@@ -67,4 +69,41 @@ test("published history reads every BigQuery result page",async()=>{
  });
  const rows=await readPublishedShadow(cfg,"token",{fetch,pollMs:0,sleep:async()=>{}});
  assert.deepEqual(rows,[counter(100),counter(2,"prefilter_eligible")]);
+});
+
+test("source shadow replacement load matches both provisioning DDLs",async()=>{
+ const rows=[{...counter(100),synced_at:now().toISOString()}];
+ let load;
+ const fetch=recordingFetch(({url,init})=>{
+  if(url.includes("uploadType=multipart")){
+   load=JSON.parse(String(init.body).split("\r\n\r\n")[1].split("\r\n")[0]).configuration.load;
+   return json(200,{});
+  }
+  return json(200,{status:{state:"DONE"}});
+ });
+ await replaceTable(cfg,rows,"token",{fetch,table:cfg.sourceShadowTable,schema:SOURCE_SHADOW_SCHEMA,pollMs:0});
+ assert.equal(load.destinationTable.tableId,"source_shadow_daily");
+ assert.equal(load.writeDisposition,"WRITE_TRUNCATE");
+ assert.equal(load.createDisposition,"CREATE_NEVER");
+ for(const script of ["setup-cloud-run.sh","recovery-preflight.sh"]){
+  const sql=readFileSync(new URL("../deploy/"+script,import.meta.url),"utf8");
+  const ddl=sql.match(/CREATE TABLE IF NOT EXISTS [^\n]*\.source_shadow_daily[^\n]*\(\s*([\s\S]*?)\)\s*([^;]*);/);
+  assert.ok(ddl,script+" must provision source_shadow_daily");
+  assert.equal(ddl[2].trim(),"",script+" must not specify partitioning or clustering");
+  assert.equal(load.timePartitioning,undefined);
+  assert.equal(load.rangePartitioning,undefined);
+  assert.equal(load.clustering,undefined);
+  const fields=ddl[1].split(",").map(col=>{
+   const m=col.trim().match(/^(\w+) (DATE|STRING|INT64|TIMESTAMP) NOT NULL$/);
+   assert.ok(m,"unexpected DDL column "+col);
+   return {name:m[1],type:m[2]==="INT64"?"INTEGER":m[2],mode:"REQUIRED"};
+  });
+  assert.deepEqual(load.schema.fields,fields);
+ }
+});
+test("provisioning requires explicitly supplied locations",()=>{
+ const script=readFileSync(new URL("../deploy/recovery-preflight.sh",import.meta.url),"utf8");
+ assert.match(script,/\$\{LOCK_LOCATION:\?/);
+ assert.match(script,/\$\{BQ_LOCATION:\?/);
+ assert.match(script,/NOT a read-only preflight/);
 });
