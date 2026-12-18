@@ -8,7 +8,7 @@ import { EVENTS_SCHEMA, readEvents, toEventRowsByDay } from "./events.mjs";
 import { readConfig } from "./config.mjs";
 import { readFeed } from "./feed.mjs";
 import { toRows } from "./rows.mjs";
-import { readSourceShadow, SOURCE_SHADOW_SCHEMA } from "./source-shadow.mjs";
+import { readSourceShadow, readPublishedShadow, verifyShadowHistory, SOURCE_SHADOW_SCHEMA } from "./source-shadow.mjs";
 
 /**
  * One run: company visits first (the reporting feed into BQ_TABLE), then the
@@ -122,6 +122,7 @@ async function syncSourceShadow({cfg,fetch,now,log,bigQueryOptions}) {
     // Never truncate history merely because the endpoint has returned no counters.
     if (!rows.length) throw new Error("source shadow history is empty; verify installation and start date");
     const token=await metadataAccessToken({fetch});
+    verifyShadowHistory(await readPublishedShadow(cfg,token,{fetch,...bigQueryOptions}),rows);
     const jobId=await replaceTable(cfg,rows,token,{fetch,...bigQueryOptions,table:cfg.sourceShadowTable,schema:SOURCE_SHADOW_SCHEMA});
     log({severity:"INFO",event:"idr_bigquery_source_shadow_sync",outcome:"ok",rows:rows.length,table:cfg.sourceShadowTable,job_id:jobId,duration_ms:Date.now()-started});
     return {ok:true,rows:rows.length};
