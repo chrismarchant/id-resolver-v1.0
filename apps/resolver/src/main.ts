@@ -108,6 +108,7 @@ async function main(): Promise<void> {
   logger.info("migration_check", { outcome: schema.unknown.length > 0 ? "database_ahead" : "current", count: schema.unknown.length });
 
   // Watch-only source comparison (SHADOW_SOURCES_MODE=on): off by default, and then nothing is built or loaded.
+  const pipelineConfig = buildPipelineConfig(config);
   let shadow: ShadowRunner | undefined;
   let ipnetdb: IpnetdbLoader | undefined;
   if (shadowState.mode !== "off") {
@@ -118,6 +119,7 @@ async function main(): Promise<void> {
       scope: { installationId: config.INSTALLATION_ID, websiteId: config.WEBSITE_ID },
       // Unlogged repository: the runner reports its own failures as shadow_write_failed, never as db_error.
       repo: db.shadowCounters,
+      ...(config.WATERFALL_CANDIDATES_MODE === "record" ? { candidates: { repo: db.candidates, deniedDomains: [...pipelineConfig.policy.denied_domains, ...config.WATERFALL_OWN_DOMAINS] } } : {}),
       logger,
       ...(ipapi ? { ipapi } : {}),
       ...(iplocate ? { iplocate } : {}),
@@ -131,7 +133,6 @@ async function main(): Promise<void> {
     });
   }
 
-  const pipelineConfig = buildPipelineConfig(config);
   const runner = createRunner({
     config: pipelineConfig,
     deps: {
@@ -143,6 +144,7 @@ async function main(): Promise<void> {
       provider: createProvider(pipelineConfig.provider),
       ...(hostingRanges ? { hostingRanges } : {}),
       ...(shadow ? { shadow } : {}),
+      ...(config.WATERFALL_CANDIDATES_MODE === "record" ? { recordWaterfallCandidates: true } : {}),
     },
     logger,
     capacity: config.MAX_CONCURRENT_JOBS,

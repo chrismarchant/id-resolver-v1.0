@@ -49,7 +49,9 @@ export interface FeedObservationRecord {
   domain: string;
   organisationName: string | null;
   observedAt: Date;
-  method: "cache" | "provider";
+  method: "cache" | "provider" | "waterfall";
+  /** Present for unconfirmed waterfall observations only. */
+  confidence?: "high" | "medium";
   pageKey: string | null;
   acquisition: AcquisitionClass | null;
   entranceContract: string | null;
@@ -98,7 +100,9 @@ export interface FeedObservationWire {
   domain: string;
   organisation_name: string | null;
   observed_at: string;
-  method: "cache" | "provider";
+  method: "cache" | "provider" | "waterfall";
+  /** Present for unconfirmed waterfall observations only. */
+  confidence?: "high" | "medium";
   page_key: string | null;
   acquisition: AcquisitionClass | null;
   entrance_contract: string | null;

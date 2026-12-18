@@ -8,6 +8,7 @@
  * recorded. An address, a domain or a company name exists only in memory for
  * the duration of one comparison and is never stored or logged.
  */
+import type { ObservationContext } from "../contracts/db.js";
 import type { ResolutionStatus } from "../contracts/api.js";
 import type { ProviderErrorCategory } from "../contracts/provider.js";
 
@@ -178,6 +179,8 @@ export const SHADOW_METRICS = [
   "prefilter_audit_called",
   "prefilter_audit_business",
   "veto_enrich_business",
+  "candidate_recorded_high",
+  "candidate_recorded_medium",
   "dropped_overload",
   "dropped_duplicate",
 ] as const;
@@ -198,6 +201,8 @@ export interface PrefilterAudit {
   selected: boolean;
   called: boolean;
   skipped: boolean;
+  /** Actual pipeline completion, not the synthetic timeout result. */
+  candidateAllowed?: boolean;
 }
 
 export interface ShadowHandle {
@@ -210,6 +215,7 @@ export interface ShadowHandle {
 export interface ShadowObserveContext {
   /** The address is in a published cloud or crawler range (HOSTING_RANGES_MODE=shadow). */
   hostingRangeMatched?: boolean;
+  observation?: { ref: string; observedAt: Date; context: ObservationContext };
 }
 
 /**

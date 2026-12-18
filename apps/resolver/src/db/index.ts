@@ -10,6 +10,7 @@ import type {
 import type { BotVisitRepository } from "../contracts/bot-visit.js";
 import type { EventRepository } from "../contracts/event.js";
 import type { Logger } from "../log/index.js";
+import { createCandidateRepository, type CandidateRepository } from "./candidate-repo.js";
 import { createActivityRepository } from "./activity-repo.js";
 import { createBotVisitRepository } from "./bot-visit-repo.js";
 import { createCacheRepository } from "./cache-repo.js";
@@ -30,6 +31,7 @@ export interface Db {
   controls: ControlsRepository;
   companies: CompanyRepository;
   activity: ActivityRepository;
+  candidates: CandidateRepository;
   reporting: ReportingRepository;
   /** Browser events (event.v1): statements on browser_events only. */
   events: EventRepository;
@@ -62,6 +64,7 @@ export function createDb(opts: { databaseUrl: string; ssl: DbTlsInput; credentia
     controls: createControlsRepository(pool, logger),
     companies: createCompanyRepository(pool, logger),
     activity: createActivityRepository(pool, logger),
+    candidates: createCandidateRepository(pool),
     reporting: createReportingRepository(pool, logger),
     events: createEventRepository(pool, logger),
     botVisits: createBotVisitRepository(pool, logger),

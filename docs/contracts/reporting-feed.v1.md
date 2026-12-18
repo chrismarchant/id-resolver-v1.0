@@ -268,3 +268,10 @@ separate route: `GET /v1/reporting/activity` ([reporting-activity.v1.md](reporti
   crash could lose a transaction that was already served; keep the default
   (`on`).
 
+
+
+## Additive waterfall candidate observations (migration 0017)
+
+The observation method is `provider`, `cache` or `waterfall`. Only provider and cache observations are confirmed associations. A waterfall observation is an unconfirmed candidate and includes `confidence: "high" | "medium"`; the field is omitted on confirmed observations. Consumers must not include waterfall rows in confirmed company counts, visits, qualification rates or commercial attribution. They may display candidates separately. A candidate and a later confirmed observation may share an entrance reference; they have distinct observation IDs. Both use the same feed ordering, scope, retention watermark and company erasure semantics. The company registry may contain candidate-only identities; scoped confirmed statistics, not registry membership, determine confirmed activity.
+
+Consumers that reject unknown method values must be upgraded before recording is enabled. BigQuery consumers must support nullable STRING confidence, NULL for confirmed observations.

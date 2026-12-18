@@ -214,6 +214,8 @@ describe("metric allowlist", () => {
       "prefilter_audit_called",
       "prefilter_audit_business",
       "veto_enrich_business",
+      "candidate_recorded_high",
+      "candidate_recorded_medium",
       "dropped_overload",
       "dropped_duplicate",
     ];

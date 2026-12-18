@@ -67,6 +67,8 @@ FROM (
   UNION
   SELECT installation_id, website_id FROM company_observation_refs WHERE company_id = $1::bigint
   UNION
+  SELECT installation_id, website_id FROM waterfall_candidate_refs WHERE company_id = $1::bigint
+  UNION
   SELECT installation_id, website_id FROM company_observations WHERE company_id = $1::bigint
 ) s
 ORDER BY s.installation_id, s.website_id

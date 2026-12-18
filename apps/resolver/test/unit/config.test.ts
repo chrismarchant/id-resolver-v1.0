@@ -274,3 +274,17 @@ describe("watch-only source comparison (SHADOW_SOURCES_MODE)", () => {
     expect(cfg).toMatchObject({ SHADOW_IPAPI_DAILY_LIMIT: 0, SHADOW_IPLOCATE_DAILY_LIMIT: 100_000, SHADOW_TIMEOUT_MS: 200, SHADOW_CONCURRENCY: 32, SHADOW_QUEUE_MAX: 10_000, IPNETDB_DIR: "/var/tmp/ipnetdb" });
   });
 });
+
+
+describe("waterfall candidate configuration", () => {
+  it("defaults off and requires explicit valid own domains and active shadow sources", () => {
+    expect(testConfig().WATERFALL_CANDIDATES_MODE).toBe("off");
+    expect(() => testConfig({ WATERFALL_CANDIDATES_MODE: "record", SHADOW_SOURCES_MODE: "on" })).toThrow(/WATERFALL_OWN_DOMAINS/);
+    expect(() => testConfig({ WATERFALL_CANDIDATES_MODE: "record", SHADOW_SOURCES_MODE: "on", WATERFALL_OWN_DOMAINS: "not-a-domain" })).toThrow(/WATERFALL_OWN_DOMAINS/);
+    expect(() => testConfig({ WATERFALL_CANDIDATES_MODE: "record", SHADOW_SOURCES_MODE: "off", WATERFALL_OWN_DOMAINS: "own.example" })).toThrow(/SHADOW_SOURCES_MODE/);
+    const cfg = testConfig({ WATERFALL_CANDIDATES_MODE: "record", SHADOW_SOURCES_MODE: "on", WATERFALL_OWN_DOMAINS: "own.example,www.other.example" });
+    expect(cfg.WATERFALL_CANDIDATES_MODE).toBe("record");
+    expect(JSON.stringify(describeConfig(cfg))).not.toContain("own.example");
+    expect(JSON.stringify(describeConfig(cfg))).not.toContain("other.example");
+  });
+});
