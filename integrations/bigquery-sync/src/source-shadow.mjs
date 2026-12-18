@@ -6,6 +6,70 @@ export const SOURCE_SHADOW_SCHEMA = [
   {name:"count",type:"INTEGER",mode:"REQUIRED"},
   {name:"synced_at",type:"TIMESTAMP",mode:"REQUIRED"},
 ];
+// Mirrored from resolver SHADOW_METRICS; additive candidate counters are
+// reserved for Part B, and remain aggregate-only.
+export const SOURCE_SHADOW_METRICS = new Set([
+  "observed",
+  "ipapi_requests",
+  "iplocate_requests",
+  "ipapi_business",
+  "ipapi_business_no_domain",
+  "ipapi_isp",
+  "ipapi_hosting",
+  "ipapi_mobile",
+  "ipapi_anonymous",
+  "ipapi_none",
+  "ipapi_error",
+  "ipapi_timeout",
+  "ipapi_quota",
+  "ipapi_auth",
+  "ipapi_disabled",
+  "iplocate_business",
+  "iplocate_business_no_domain",
+  "iplocate_isp",
+  "iplocate_hosting",
+  "iplocate_mobile",
+  "iplocate_anonymous",
+  "iplocate_none",
+  "iplocate_error",
+  "iplocate_timeout",
+  "iplocate_quota",
+  "iplocate_auth",
+  "iplocate_disabled",
+  "ipnetdb_found",
+  "ipnetdb_not_found",
+  "ipnetdb_bogon",
+  "ipnetdb_unavailable",
+  "ipnetdb_disabled",
+  "ipnetdb_corroborates",
+  "hosting_range_matched",
+  "enrich_resolved_business",
+  "enrich_resolved_other",
+  "enrich_no_domain",
+  "enrich_error",
+  "enrich_timeout",
+  "enrich_not_called",
+  "waterfall_high",
+  "waterfall_medium",
+  "waterfall_vetoed",
+  "waterfall_conflict",
+  "waterfall_inconclusive",
+  "waterfall_no_data",
+  "enrich_call_avoidable",
+  "enrich_call_needed",
+  "enrich_agrees",
+  "enrich_disagrees",
+  "prefilter_eligible",
+  "prefilter_skipped",
+  "prefilter_audit_selected",
+  "prefilter_audit_called",
+  "prefilter_audit_business",
+  "veto_enrich_business",
+  "dropped_overload",
+  "dropped_duplicate",
+  "candidate_recorded_high",
+  "candidate_recorded_medium"
+]);
 const DAY=86400000;
 const iso=ms=>new Date(ms).toISOString().slice(0,10);
 const valid=d=>typeof d==="string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && iso(Date.parse(d))===d;
@@ -39,7 +103,7 @@ export async function readSourceShadow(cfg,{fetch=globalThis.fetch,now=()=>new D
       if(!object(d)||!valid(d.date)||d.date<from||d.date>to||seen.has(d.date)||!object(d.metrics)) throw new FeedError("invalid source shadow day");
       seen.add(d.date);
       for(const [metric,count] of Object.entries(d.metrics)){
-        if(!/^[a-z0-9_]{1,64}$/.test(metric)||!Number.isSafeInteger(count)||count<0) throw new FeedError("invalid source shadow metric");
+        if(!SOURCE_SHADOW_METRICS.has(metric)||!Number.isSafeInteger(count)||count<0) throw new FeedError("invalid source shadow metric");
         rows.push({day:d.date,metric,count,synced_at:at.toISOString()});
       }
     }
