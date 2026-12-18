@@ -80,3 +80,15 @@ test("reports network failures without details", async () => {
   };
   await assert.rejects(readFeed(cfg, { fetch }), (e) => e instanceof FeedError && !e.message.includes(TOKEN));
 });
+
+
+test("accepts only high or medium waterfall confidence and no confidence on confirmed methods", async () => {
+  for (const confidence of ["high", "medium"]) {
+    const items = await readFeed(cfg, { fetch: recordingFetch(() => json(200, page([observation(1, 7, { method: "waterfall", confidence })]))) });
+    assert.equal(items[0].method, "waterfall");
+    assert.equal(items[0].confidence, confidence);
+  }
+  for (const extra of [{method:"waterfall"}, {method:"waterfall",confidence:null}, {method:"waterfall",confidence:"low"}, {method:"provider",confidence:"high"}, {method:"cache",confidence:"medium"}]) {
+    await assert.rejects(readFeed(cfg, { fetch: recordingFetch(() => json(200, page([observation(1, 7, extra)]))) }), FeedError);
+  }
+});
