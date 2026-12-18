@@ -60,5 +60,5 @@ export async function recoverDaily({ cfg, table, bootstrap, schema, read, toRows
       break;
     }
   }
-  return { ok: !results.some(r => r.status === "failed"), rows: results.reduce((n, r) => n + (r.rows ?? 0), 0), results, remaining: Math.max(0, days.length - results.length) };
+  return { ok: !results.some(r => r.status === "failed"), rows: results.reduce((n, r) => n + (r.rows ?? 0), 0), results, remaining: Math.max(0, days.length - results.filter(r => r.status !== "failed").length) };
 }
