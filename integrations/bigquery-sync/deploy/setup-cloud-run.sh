@@ -48,7 +48,7 @@ bq query --quiet --nouse_legacy_sql --location="$BQ_LOCATION" "
 CREATE SCHEMA IF NOT EXISTS ${DS} OPTIONS (location = '${BQ_LOCATION}');
 CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.${BQ_TABLE}\` (
   observation_id STRING NOT NULL, company_id INT64 NOT NULL, domain STRING NOT NULL,
-  organisation_name STRING, observed_at TIMESTAMP NOT NULL, method STRING NOT NULL,
+  organisation_name STRING, observed_at TIMESTAMP NOT NULL, method STRING NOT NULL, confidence STRING,
   page_key STRING, acquisition STRING, entrance_contract STRING, synced_at TIMESTAMP NOT NULL);
 CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.${BQ_ACTIVITY_TABLE}\` (
   period_start DATE NOT NULL, period STRING NOT NULL, visits_submitted INT64 NOT NULL,
