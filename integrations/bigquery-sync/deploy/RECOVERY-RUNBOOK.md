@@ -27,11 +27,11 @@ In Cloud Monitoring, create a metric-threshold alert for run.googleapis.com/job/
 
 ## Build and deploy (separate approval)
 
-Use an immutable reviewed commit, existing Artifact Registry repository and region. Build from integrations/bigquery-sync, using its Dockerfile. Capture the resulting immutable image digest, not a mutable tag. Before any update, pause the existing scheduler and confirm no executions or BigQuery jobs for this writer are outstanding. Do not overlap old and new writers.
+Use an immutable reviewed commit and the existing source-based buildpack path. Checkout the reviewed full SHA, verify it, and build from integrations/bigquery-sync using Cloud Build buildpacks. Capture the resulting immutable Artifact Registry image digest, not a mutable tag. Confirm builder, repository and build permissions with the operator; the integration has no Dockerfile. Before any update, pause the existing scheduler and confirm no executions or BigQuery jobs for this writer are outstanding. Do not overlap old and new writers.
 
 ```sh
-gcloud builds submit integrations/bigquery-sync --project="$PROJECT" --tag="$IMAGE_TAG"
-gcloud run jobs update "$JOB" --project="$PROJECT" --region="$REGION" --image="$IMAGE_DIGEST" --update-env-vars=BQ_SYNC_RECOVERY_MODE=legacy
+gcloud builds submit integrations/bigquery-sync --project="$PROJECT" --region="$REGION" --pack="image=$IMAGE_TAG"
+gcloud run jobs update "$JOB" --project="$PROJECT" --region="$REGION" --image="$IMAGE_DIGEST" --update-env-vars=BQ_SYNC_RECOVERY_MODE=legacy,BQ_SOURCE_SHADOW_MODE=off
 ```
 
 Verify actual image digest, secret references and existing variables. This is a legacy-mode smoke deployment, not activation. Do not use --set-env-vars or --set-secrets. Activation is separate:
@@ -41,11 +41,18 @@ gcloud run jobs update "$JOB" --project="$PROJECT" --region="$REGION" --update-e
 gcloud run jobs execute "$JOB" --project="$PROJECT" --region="$REGION" --wait
 ```
 
-Verify each table independently, checkpoint counts, summary logs, lock release and notification delivery. Resume scheduler only after successful verification. Commission installations separately.
+Verify each table independently, checkpoint counts, summary logs, lock release and notification delivery. Commission SalesCrusader first; repeat only after successful verification in McMillan. Source-shadow publication requires an additional explicit activation (and checkpoint mode):
+
+```sh
+gcloud run jobs update "$JOB" --project="$PROJECT" --region="$REGION" --update-env-vars="BQ_SOURCE_SHADOW_MODE=on,BQ_SOURCE_SHADOW_START=$SHADOW_START"
+gcloud run jobs execute "$JOB" --project="$PROJECT" --region="$REGION" --wait
+```
+
+Verify the actual source history start (previously reported as 2026-11-23 for SalesCrusader and 2026-12-17 for McMillan). Compare all source aggregate counters to the destination, including earlier days, and treat today as provisional. Resume scheduler only after successful verification. If B7 is not authorised, leave it off.
 
 ## Rollback and abandoned lock
 
-Pause scheduler, confirm all executions have terminated, reconcile any BigQuery jobs submitted by this writer (including jobs whose submit response was lost). If the lock remains, inspect its generation; remove only with a generation-match precondition after confirming no writes can still complete. Never configure automatic lock expiry. Restore previous image digest and BQ_SYNC_RECOVERY_MODE=legacy with --update-env-vars, preserving secret references. Keep checkpoints for investigation. Resume only after verification. Do not run the legacy job while a checkpoint writer or ambiguous BigQuery job remains active.
+Pause scheduler, confirm all executions have terminated, reconcile any BigQuery jobs submitted by this writer (including jobs whose submit response was lost). If the lock remains, inspect its generation; remove only with a generation-match precondition after confirming no writes can still complete. Never configure automatic lock expiry. Restore previous image digest and BQ_SYNC_RECOVERY_MODE=legacy,BQ_SOURCE_SHADOW_MODE=off with --update-env-vars, preserving secret references. Keep checkpoints for investigation. Resume only after verification. Do not run the legacy job while a checkpoint writer or ambiguous BigQuery job remains active.
 
 ## Known limitations
 
