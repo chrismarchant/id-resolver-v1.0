@@ -68,7 +68,7 @@ export const EXISTING_REF_SQL = `
 SELECT r.company_id, r.previously_seen, o.id AS observation_id
 FROM company_observation_refs r
 LEFT JOIN company_observations o
-  ON o.installation_id = r.installation_id AND o.website_id = r.website_id AND o.observation_ref = r.observation_ref
+  ON o.installation_id = r.installation_id AND o.website_id = r.website_id AND o.observation_ref = r.observation_ref AND o.source IN ('cache', 'provider')
 WHERE r.installation_id = $1::text AND r.website_id = $2::text AND r.observation_ref = $3::text`;
 
 /** Bounded retention delete of observation rows only, oldest first (then lowest id); deduplication records and stats stay. Skips rows locked by writers. */
@@ -85,7 +85,7 @@ RETURNING 1`;
 const REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Same rules as the API schema and the 0005 CHECK constraints; a bad value never reaches SQL. */
-function validContext(c: ObservationContext): boolean {
+export function validContext(c: ObservationContext): boolean {
   return (
     typeof c.pageKey === "string" &&
     isValidPageKey(c.pageKey) &&
