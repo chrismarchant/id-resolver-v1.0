@@ -50,3 +50,12 @@ test("keeps one row per observation id", () => {
   const { rows } = toRows([observation(1, 7), observation(1, 7)], SYNCED);
   assert.equal(rows.length, 1);
 });
+
+
+test("preserves candidate method and confidence separately from confirmed visits", () => {
+  const {rows} = toRows([observation(1,7), observation(2,7,{method:"waterfall",confidence:"high"}), observation(3,8,{method:"waterfall",confidence:"medium"})], SYNCED);
+  assert.equal(rows[0].method,"provider");
+  assert.equal(Object.hasOwn(rows[0],"confidence"),false);
+  assert.deepEqual(rows.slice(1).map(r=>[r.method,r.confidence]),[["waterfall","high"],["waterfall","medium"]]);
+  assert.equal(toRows([...rows.map(r=>({...r,type:"observation"})),{type:"company_erased",company_id:7}],SYNCED).rows.length,1);
+});
