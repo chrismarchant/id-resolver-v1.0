@@ -147,3 +147,8 @@ Counters contain no identifiers.
 
 - Counters are written beside the request; watch-only mode does not wait for sources, while enforcement may wait up to one second for eligibility; a database failure can lose a day's counts for one address (logged as `shadow_write_failed`). The request counters are exact.
 - Counts are kept (not pruned by observation retention): they hold no identifier.
+
+
+## Candidate recording counters
+
+`candidate_recorded_high` and `candidate_recorded_medium` count newly committed unconfirmed observations by confidence. They are additive sparse counters, not mutually exclusive verdict categories, and must not be added to confirmed qualification counts. A duplicate or already confirmed reference is not a newly recorded candidate. Counter updates occur after candidate persistence; failures can cause undercounting, so the observation feed is authoritative for persisted candidates. These counters contain no identifiers.
