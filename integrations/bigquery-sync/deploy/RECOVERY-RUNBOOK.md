@@ -1,6 +1,6 @@
 # Part D commissioning (operator approval required)
 
-Do not run the original setup-cloud-run.sh against an existing production job: it changes configuration and executes the job. Use the additive preflight and the commands below only after approval.
+Do not run the original setup-cloud-run.sh against an existing production job: it changes configuration and executes the job. The legacy-named recovery-preflight.sh is a production provisioning script, NOT a read-only preflight. Run it and the write commands below only after explicit approval.
 
 ## Preflight, separately for each installation
 
@@ -13,7 +13,9 @@ bq show --format=prettyjson "$PROJECT:$BQ_DATASET"
 
 Verify source installation ID, website ID and actual retention settings for both tables. Verify bootstrap dates independently; known irrecoverable outage intervals must be documented explicitly rather than marked empty or loaded. Do not infer them from MAX(timestamp). Set the bootstrap only after reconciling that history. Use the lower verified retention if bot and event retention differ.
 
-Choose a dedicated lock bucket LOCK_BUCKET in this project, with no automatic lifecycle removal, retention hold or object versioning. Run recovery-preflight.sh with PROJECT, BQ_LOCATION, BQ_DATASET, LOCK_BUCKET and LOCK_LOCATION set. Inspect the bucket metadata; grant only object creation/deletion to the actual existing job service account, scoped to this bucket. The built-in roles below also include ancillary permissions; do not grant storage.admin or project-wide object permissions.
+Choose a dedicated lock bucket LOCK_BUCKET in this project, with no automatic lifecycle removal, retention hold or object versioning. ## Additive production provisioning (separate approval)
+
+Run recovery-preflight.sh with PROJECT, BQ_LOCATION, BQ_DATASET, LOCK_BUCKET and explicitly approved LOCK_LOCATION set; neither location defaults to EU. The source_shadow_daily table must be unpartitioned and unclustered to match the whole-table WRITE_TRUNCATE load. Inspect existing metadata before B7 activation (`bq show --format=prettyjson "$PROJECT:$BQ_DATASET.source_shadow_daily"`). CREATE TABLE IF NOT EXISTS does not repair an existing incompatible table. If partitioning or clustering exists, keep B7 off and obtain separate approval for a data-preserving migration; never drop or truncate existing history as part of provisioning. Part D can proceed with B7 off. Inspect the bucket metadata; grant only object creation/deletion to the actual existing job service account, scoped to this bucket. The built-in roles below also include ancillary permissions; do not grant storage.admin or project-wide object permissions.
 
 ```sh
 gcloud storage buckets add-iam-policy-binding "gs://$LOCK_BUCKET" --member="serviceAccount:$SA" --role=roles/storage.objectUser --project="$PROJECT"
