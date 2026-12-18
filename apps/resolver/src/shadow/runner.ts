@@ -38,6 +38,8 @@
 import type { ShadowRepository } from "../contracts/db.js";
 import type { Logger } from "../log/index.js";
 import { compare } from "./compare.js";
+import { selectCandidate } from "./candidate.js";
+import type { CandidateRepository } from "../db/candidate-repo.js";
 import { prefilterEligible, type PrefilterVetoRule } from "./prefilter.js";
 import { apiVerdict } from "./verdict.js";
 import type {
@@ -66,6 +68,7 @@ export interface ShadowRunnerOptions {
   scope: { installationId: string; websiteId: string };
   /** Counter store; build it without a logger (its failures are logged here as shadow_write_failed). */
   repo: ShadowRepository;
+  candidates?: { repo: CandidateRepository; deniedDomains: readonly string[] };
   logger: Logger;
   /** Undefined: the source has no key (verdict `disabled`, nothing sent). */
   ipapi?: ApiSourceAdapter;
@@ -106,6 +109,7 @@ interface Task {
   settle: (s: EnrichSummary) => void;
   settled: boolean;
   audit?: PrefilterAudit;
+  observation?: ShadowObserveContext["observation"];
   decide: (eligible: boolean) => void;
   timer: NodeJS.Timeout | null;
 }
@@ -241,6 +245,18 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
     try {
       const c = compare({ ...sources, hostingRangeMatched: task.hostingRangeMatched, enrich });
       metrics = c.metrics;
+      if (opts.candidates && task.observation && task.audit?.candidateAllowed && !controller.signal.aborted) {
+        const candidate = selectCandidate({ ...sources, hostingRangeMatched: task.hostingRangeMatched, enrich }, opts.candidates.deniedDomains);
+        if (candidate) {
+          try {
+            const observation = task.observation;
+            const saved = await db(() => opts.candidates!.repo.recordCandidate({ scope: opts.scope, observationRef: observation.ref, observedAt: observation.observedAt, context: observation.context, candidate }));
+            if (saved === "recorded") metrics.push(`candidate_recorded_${candidate.confidence}`);
+          } catch {
+            logger.warn("shadow_write_failed", { category: "candidate" });
+          }
+        }
+      }
       const eligible = prefilterEligible(sources.ipapi, sources.iplocate, task.hostingRangeMatched, opts.vetoRule ?? "any");
       if (eligible) metrics.push("prefilter_eligible");
       if (task.audit?.skipped) metrics.push("prefilter_skipped");
@@ -332,7 +348,7 @@ export function createShadowRunner(opts: ShadowRunnerOptions): ShadowRunner {
       const enrich = new Promise<EnrichSummary>((r) => (settle = r));
       let decide!: (eligible: boolean) => void;
       const eligibility = new Promise<boolean>((r) => (decide = r));
-      const task: Task = { decide, ip: canonicalIp, day, hostingRangeMatched: context?.hostingRangeMatched === true, enrich, settle, settled: false, timer: null };
+      const task: Task = { decide, ip: canonicalIp, day, hostingRangeMatched: context?.hostingRangeMatched === true, enrich, settle, settled: false, timer: null, ...(opts.candidates && context?.observation ? { observation: context.observation } : {}) };
       const complete = (s: EnrichSummary): void => {
         if (task.settled) return;
         task.settled = true;
