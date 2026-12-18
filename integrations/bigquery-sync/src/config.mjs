@@ -103,7 +103,21 @@ export function readConfig(env) {
     Object.assign(recovery, { lockBucket, installationId, botBootstrap: env.BQ_BOT_BOOTSTRAP_DAY, eventsBootstrap: env.BQ_EVENTS_BOOTSTRAP_DAY, retentionDays, recoveryMaxDays });
   }
 
+  const sourceShadowMode = env.BQ_SOURCE_SHADOW_MODE || "off";
+  if (!["off", "on"].includes(sourceShadowMode)) throw new ConfigError("invalid BQ_SOURCE_SHADOW_MODE");
+  const shadow = {};
+  if (sourceShadowMode === "on") {
+    if (recoveryMode !== "checkpoint") throw new ConfigError("source shadow export requires checkpoint mode for shared locking");
+    const start = env.BQ_SOURCE_SHADOW_START;
+    if (typeof start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) || new Date(start).toISOString().slice(0,10) !== start) throw new ConfigError("BQ_SOURCE_SHADOW_START must be a verified UTC date");
+    const installation = recovery.installationId;
+    if (typeof installation !== "string" || !installation.trim() || installation.length > 128) throw new ConfigError("IDR_INSTALLATION_ID must match the resolver installation");
+    if ([table, activityTable, botVisitsTable, eventsTable].includes("source_shadow_daily")) throw new ConfigError("source shadow destination conflicts with another table");
+    Object.assign(shadow,{sourceShadowStart:start,sourceShadowInstallation:installation,sourceShadowTable:"source_shadow_daily"});
+  }
   return {
+    sourceShadowMode,
+    ...shadow,
     recoveryMode,
     ...recovery,
     reportingUrl: `${url.origin}${url.pathname.replace(/\/+$/, "")}`,

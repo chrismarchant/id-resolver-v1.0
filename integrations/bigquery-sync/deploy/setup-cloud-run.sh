@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.sync_daily_state\` (
   installation_id STRING NOT NULL, website_id STRING NOT NULL, table_name STRING NOT NULL, day DATE NOT NULL,
   status STRING NOT NULL, row_count INT64, updated_at TIMESTAMP NOT NULL)
 CLUSTER BY installation_id, website_id, table_name;
+-- Aggregate source comparison export; unused unless explicitly enabled.
+CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.source_shadow_daily\` (
+  day DATE NOT NULL, metric STRING NOT NULL, count INT64 NOT NULL, synced_at TIMESTAMP NOT NULL)
+PARTITION BY day CLUSTER BY metric;
 -- Bot and crawler visits: one row per request, loaded once a day per day partition (kept beyond the resolver's retention).
 CREATE TABLE IF NOT EXISTS \`${PROJECT}.${BQ_DATASET}.${BQ_BOT_VISITS_TABLE}\` (
   observed_at TIMESTAMP NOT NULL, page_key STRING NOT NULL, bot_name STRING NOT NULL,
