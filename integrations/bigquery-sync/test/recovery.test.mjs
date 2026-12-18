@@ -83,6 +83,7 @@ for (const [label, options] of [
     const f = fixture(options);
     const result = await recoverDaily(f.opts);
     assert.equal(result.ok,false);
+    assert.equal(result.remaining,4); // failed day remains outstanding
     assert.equal(f.states.get("2026-12-12"),"loaded");
     assert.equal(f.states.get("2026-12-13"),"failed");
     assert.deepEqual(f.reads,["2026-12-12","2026-12-13"]);
