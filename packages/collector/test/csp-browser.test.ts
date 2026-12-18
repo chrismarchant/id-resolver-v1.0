@@ -129,8 +129,15 @@ describe.skipIf(!CHROME && !REQUIRE)("real browser (headless Chrome) under a str
     await browser.navigate(`${base}/page`);
     await browser.waitFor("window.__ready");
     await waitForHits(1);
+    expect(hits.map((h) => JSON.parse(h.body).name)).toEqual(["page_view"]);
+    // sendBeacon queues independent requests; arrival order for two clicks
+    // dispatched in one browser evaluation is not a transport guarantee.
+    // Establish the CTA observation before dispatching the remaining events,
+    // preserving the exact payload, count, uniqueness and CSP assertions.
+    await browser.eval(`document.getElementById("cta").click(); true`);
+    await waitForHits(2);
+    expect(hits.map((h) => JSON.parse(h.body).name)).toEqual(["page_view", "cta_click"]);
     await browser.eval(`(() => {
-      document.getElementById("cta").click();
       document.getElementById("dl").click();
       const input = document.getElementById("email");
       input.value = "person@example.com";
