@@ -674,3 +674,12 @@ These are accepted by D1 and listed for the independent review (CHR-66):
 Operational alert: aggregate `persist_failed` log counts by deployment, route and category in a five-minute window. Alert on database failures (suggested initial threshold: 3 attempts in five minutes) and sustained other failures separately. Keep warn or more verbose logging enabled and export/retain logs independently of PostgreSQL. This is monitoring guidance, not a provisioned alert. Check readiness independently.
 
 Commissioning: verify each website uses waitUntil or detached delivery, not the optional blocking fallback. Existing TanStack delivery retries at most once in waitUntil, reusing the payload, and drops long Retry-After delays. The first-party collector's 204 is local acceptance only. Enable retryable mode separately per installation after approval, observe failure counts and website delivery outcomes, roll back to legacy if necessary. No persistent retry queue or new identity data is introduced.
+
+
+### Waterfall candidates (migration 0017)
+
+`WATERFALL_CANDIDATES_MODE=off` (default) or `record`. Recording requires an active shadow mode (`on` or `enforce`) and an explicit comma-separated `WATERFALL_OWN_DOMAINS` list of valid site hostnames, including relevant aliases. Configure the existing `DENIED_DOMAINS` policy as well. Own-domain configuration is not printed in startup logs. The operator must verify completeness of these lists.
+
+High/medium candidates are unconfirmed, do not consume a qualification allowance and do not change confirmed scoped activity or resolution counters. They share observation retention and erasure; durable reference records survive pruning just as confirmed references do. Candidate-only company identities may exist in the registry. Consumers must use scoped confirmed statistics or filter observations to provider/cache when calculating confirmed figures.
+
+Before activation: apply migration 0017 through the existing migration process, verify runtime privileges, upgrade all reporting consumers, provision the nullable BigQuery confidence column using the separate approved additive provisioning procedure, verify default-off behaviour, then enable recording on one installation only following explicit approval. Roll back recording by setting `WATERFALL_CANDIDATES_MODE=off` before disabling shadow sources. Existing candidates remain subject to retention and erasure; do not remove schema objects or erase historical observations as a rollback.
