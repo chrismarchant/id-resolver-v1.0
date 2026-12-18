@@ -110,3 +110,59 @@ export async function readSourceShadow(cfg,{fetch=globalThis.fetch,now=()=>new D
   }
   return rows;
 }
+
+/** Existing aggregate counters are monotonic under the source contract.
+ * Fail closed if a refresh would remove or reduce any previously published key.
+ */
+export function verifyShadowHistory(previous, incoming) {
+  const next = new Map();
+  for (const row of incoming) {
+    const key = row.day + "/" + row.metric;
+    if (next.has(key)) throw new FeedError("duplicate incoming source shadow counter");
+    next.set(key,row.count);
+  }
+  const seen = new Set();
+  for (const row of previous) {
+    if (!valid(row.day) || !SOURCE_SHADOW_METRICS.has(row.metric) || !Number.isSafeInteger(row.count) || row.count < 0) throw new FeedError("invalid stored source shadow counter");
+    const key = row.day + "/" + row.metric;
+    if (seen.has(key)) throw new FeedError("duplicate stored source shadow counter");
+    seen.add(key);
+    if (!next.has(key) || next.get(key) < row.count) throw new FeedError("source shadow history regressed; reconciliation required");
+  }
+}
+
+/** Read all published counters before replacement. Refuse incomplete query results. */
+export async function readPublishedShadow(cfg,token,{fetch=globalThis.fetch,...opts}={}) {
+  const {waitForJob}=await import("./bigquery.mjs");
+  const {randomUUID}=await import("node:crypto");
+  if(cfg.sourceShadowTable!=="source_shadow_daily") throw new FeedError("invalid source shadow destination");
+  const api="https://bigquery.googleapis.com/bigquery/v2/projects/"+cfg.project;
+  const headers={authorization:"Bearer "+token,"content-type":"application/json"};
+  const jobId="idr_shadow_verify_"+randomUUID().replaceAll("-","");
+  const query="SELECT CAST(day AS STRING),metric,count FROM `"+cfg.project+"."+cfg.dataset+".source_shadow_daily`";
+  const submitted=await fetch(api+"/jobs",{method:"POST",headers,body:JSON.stringify({jobReference:{projectId:cfg.project,jobId,location:cfg.location},configuration:{query:{query,useLegacySql:false},labels:{source:"idr-bigquery-sync"}}}),signal:AbortSignal.timeout(15000)});
+  if(!submitted.ok) throw new FeedError("source shadow history query refused: HTTP "+submitted.status);
+  await waitForJob(cfg,jobId,token,{fetch,...opts});
+  const rows=[];
+  const tokens=new Set();
+  let cursor=null;
+  do {
+    const url=new URL(api+"/queries/"+jobId);
+    url.searchParams.set("location",cfg.location);
+    url.searchParams.set("maxResults","10000");
+    if(cursor)url.searchParams.set("pageToken",cursor);
+    const res=await fetch(url,{headers,signal:AbortSignal.timeout(15000)});
+    if(!res.ok)throw new FeedError("source shadow history query failed: HTTP "+res.status);
+    const body=await res.json();
+    if(!body.jobComplete||body.errors?.length||!Array.isArray(body.rows??[]))throw new FeedError("incomplete source shadow history");
+    for(const row of body.rows??[]) {
+      if(!Array.isArray(row.f)||row.f.length!==3||row.f.some(f=>f.v===null||f.v===undefined))throw new FeedError("invalid stored source shadow row");
+      const [day,metric,count]=row.f.map(f=>f.v);
+      rows.push({day,metric,count:Number(count)});
+    }
+    cursor=body.pageToken??null;
+    if(cursor!==null&&(typeof cursor!=="string"||!cursor||tokens.has(cursor)||tokens.size>=100))throw new FeedError("invalid source shadow history cursor");
+    if(cursor)tokens.add(cursor);
+  }while(cursor);
+  return rows;
+}
