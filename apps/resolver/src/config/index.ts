@@ -165,6 +165,9 @@ export const ConfigSchema = z.object({
    * configured sources below and daily aggregate counts are stored; resolution outcomes never change.
    */
   SHADOW_SOURCES_MODE: z.enum(SHADOW_SOURCES_MODES).default("off"),
+  /** Candidate recording is separate from confirmed resolution. */
+  WATERFALL_CANDIDATES_MODE: z.enum(["off", "record"]).default("off"),
+  WATERFALL_OWN_DOMAINS: csv([]),
   PREFILTER_VETO_RULE: z.enum(["any", "both"]).default("any"),
   PREFILTER_AUDIT_RATE: z.coerce.number().min(0).max(1).default(0),
   /** Secret. ipapi.is key; unset (empty) = the source is not used. At least 8 characters when set. */
