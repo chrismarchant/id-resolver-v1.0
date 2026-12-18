@@ -12,6 +12,7 @@ import { EVENT_CONSENT_MODES } from "../contracts/event.js";
 import { parseCaCert, parseTlsPins, SSL_MODES, type DbTlsConfig } from "../db/tls.js";
 import { DEFAULT_RUNTIME_ROLE, RUNTIME_PASSWORD_PATTERN, RUNTIME_ROLE_PATTERN } from "../db/runtime-role.js";
 import { HOSTING_RANGES_MODES } from "../ip/hosting-ranges.js";
+import { canonicaliseDomain } from "../resolution/qualify.js";
 
 export const SHADOW_SOURCES_MODES = ["off", "on", "enforce"] as const;
 
@@ -209,7 +210,7 @@ export const SECRET_KEYS = [
 ] as const;
 
 /** Kept out of describeConfig (not secret, but large and of no use in a log line). */
-const UNLOGGED_KEYS = ["DATABASE_CA_CERT"] as const;
+const UNLOGGED_KEYS = ["DATABASE_CA_CERT", "WATERFALL_OWN_DOMAINS"] as const;
 
 /**
  * Variables that existed in V0.1 / before CHR-70 and no longer have any
@@ -241,6 +242,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(`invalid configuration: ${names.join("; ")}`);
   }
   const cfg = parsed.data;
+  if (cfg.WATERFALL_CANDIDATES_MODE === "record") {
+    if (cfg.SHADOW_SOURCES_MODE === "off") throw new ConfigError("invalid configuration: WATERFALL_CANDIDATES_MODE=record requires active SHADOW_SOURCES_MODE");
+    if (cfg.WATERFALL_OWN_DOMAINS.length === 0 || cfg.WATERFALL_OWN_DOMAINS.some(d => canonicaliseDomain(d) === null)) throw new ConfigError("invalid configuration: WATERFALL_OWN_DOMAINS must contain explicitly configured valid site domains when recording candidates");
+  }
   resolveDatabaseTls(cfg);
   resolveRuntimeCredentials(cfg);
   if (cfg.PROVIDER_MODE === "mock" && cfg.NODE_ENV === "production" && !cfg.ALLOW_MOCK_PROVIDER) {
