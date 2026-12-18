@@ -11,6 +11,7 @@ import { toRows } from "./rows.mjs";
 import { recoverDaily } from "./recovery.mjs";
 import { createRecoveryStore } from "./recovery-store.mjs";
 import { acquireRunLock } from "./run-lock.mjs";
+import { readSourceShadow, readPublishedShadow, verifyShadowHistory, SOURCE_SHADOW_SCHEMA } from "./source-shadow.mjs";
 
 /**
  * One run: company visits first (the reporting feed into BQ_TABLE), then the
@@ -100,9 +101,10 @@ export async function run({
     notDeployed: "events_route_not_deployed",
   });
 
-  let activity, bots, events;
+  let activity, bots, events, shadow;
+  const shadowStep = () => cfg.sourceShadowMode === "on" ? syncSourceShadow({cfg,fetch,now,log,bigQueryOptions,accessToken}) : Promise.resolve(null);
   if (cfg.recoveryMode === "checkpoint") {
-    [, activity, bots, events] = await Promise.all([companyStep(), activityStep(), botStep(), eventStep()]);
+    [, activity, bots, events, shadow] = await Promise.all([companyStep(), activityStep(), botStep(), eventStep(), shadowStep()]);
   } else {
     await companyStep();
     if (rows === null) return { ok: false };
@@ -110,7 +112,7 @@ export async function run({
     bots = await botStep();
     events = await eventStep();
   }
-  let ok = rows !== null && activity.ok && bots.ok && events.ok;
+  let ok = rows !== null && activity.ok && bots.ok && events.ok && (shadow?.ok ?? true);
   // Ordinary source failures are retryable; retain the lock only when a
   // submitted BigQuery job has no definitive terminal outcome.
   if (release && pendingJobs.size === 0) {
@@ -119,7 +121,7 @@ export async function run({
     log({severity:"ERROR",event:"idr_bigquery_run_lock",outcome:"retained_ambiguous_jobs",job_ids:[...pendingJobs]});
   }
   if (cfg.recoveryMode === "checkpoint") log({ severity: ok ? "INFO" : "ERROR", event: "idr_bigquery_run_summary", outcome: ok ? "ok" : "failed", company_rows: rows?.length ?? null, activity_rows: activity.rows, bot_days: bots.results ?? [], event_days: events.results ?? [], bot_remaining: bots.remaining ?? null, event_remaining: events.remaining ?? null });
-  return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows };
+  return { ok, rows: rows?.length ?? null, activity_rows: activity.rows, bot_visit_rows: bots.rows, event_rows: events.rows, ...(shadow ? {source_shadow_rows:shadow.rows} : {}) };
 }
 
 /**
@@ -176,6 +178,23 @@ async function syncRecoveredTable({ cfg, accessToken, fetch, now, log, bigQueryO
   } catch (e) {
     log(failure(event, e, cfg.token, started));
     return { ok: false, rows: null };
+  }
+}
+
+async function syncSourceShadow({cfg,fetch,now,log,bigQueryOptions,accessToken}) {
+  const started=Date.now();
+  try {
+    const rows=await readSourceShadow(cfg,{fetch,now});
+    // Never truncate history merely because the endpoint has returned no counters.
+    if (!rows.length) throw new Error("source shadow history is empty; verify installation and start date");
+    const token=accessToken;
+    verifyShadowHistory(await readPublishedShadow(cfg,token,{fetch,...bigQueryOptions}),rows);
+    const jobId=await replaceTable(cfg,rows,token,{fetch,...bigQueryOptions,table:cfg.sourceShadowTable,schema:SOURCE_SHADOW_SCHEMA});
+    log({severity:"INFO",event:"idr_bigquery_source_shadow_sync",outcome:"ok",rows:rows.length,table:cfg.sourceShadowTable,job_id:jobId,duration_ms:Date.now()-started});
+    return {ok:true,rows:rows.length};
+  } catch(e) {
+    log(failure("idr_bigquery_source_shadow_sync",e,cfg.token,started));
+    return {ok:false,rows:null};
   }
 }
 
